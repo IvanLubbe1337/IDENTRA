@@ -27,12 +27,14 @@ import {
   type SmtpConfig,
 } from '@/data/demoSampleData';
 import { Switch, Tabs } from '@/components/ui/Primitives';
+import { ConfigurationConnectorsTab } from '@/demo/views/ConfigurationConnectorsTab';
 import { ConfigurationSchemaTab } from '@/demo/views/ConfigurationSchemaTab';
 import { ConfigurationWorkflowsTab } from '@/demo/views/ConfigurationWorkflowsTab';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
 type ConfigTabId =
+  | 'apps-connectors'
   | 'objects-schema'
   | 'custom-workflows'
   | 'email-smtp'
@@ -61,6 +63,7 @@ export function ConfigurationView() {
   const emailNotifications = useDemoStore((s) => s.emailNotifications);
   const schemaObjects = useDemoStore((s) => s.schemaObjects);
   const customWorkflows = useDemoStore((s) => s.customWorkflows);
+  const configuredConnectors = useDemoStore((s) => s.configuredConnectors);
   const updateSmtpConfig = useDemoStore((s) => s.updateSmtpConfig);
   const testSmtpConnection = useDemoStore((s) => s.testSmtpConnection);
   const updateMasterEmailTemplate = useDemoStore((s) => s.updateMasterEmailTemplate);
@@ -68,7 +71,7 @@ export function ConfigurationView() {
   const updateGovernanceConfig = useDemoStore((s) => s.updateGovernanceConfig);
   const setActiveSection = useDemoStore((s) => s.setActiveSection);
 
-  const [activeTab, setActiveTab] = useState<ConfigTabId>('objects-schema');
+  const [activeTab, setActiveTab] = useState<ConfigTabId>('apps-connectors');
   const [showSecret, setShowSecret] = useState(false);
 
   // Local editable drafts synced with store
@@ -129,7 +132,7 @@ export function ConfigurationView() {
             Platform Configuration
           </h1>
           <p className="text-sm text-slate-500">
-            Configure custom data objects, property types &amp; sensitive field masking, reference-object workflows, SMTP delivery, Master Email Template styling, and governance defaults.
+            Onboard applications &amp; target connectors (PowerShell, LDAP/AD, Entra ID, Exchange, REST API, SCIM 2.0) with masked Vault credentials, manage custom schema objects &amp; workflows, SMTP delivery, and governance defaults.
           </p>
         </div>
       </div>
@@ -142,6 +145,12 @@ export function ConfigurationView() {
       >
         <Tabs.List className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
           {[
+            {
+              id: 'apps-connectors' as const,
+              label: 'Apps & Connectors',
+              icon: Server,
+              badge: configuredConnectors.length,
+            },
             {
               id: 'objects-schema' as const,
               label: 'Objects & Schema',
@@ -183,6 +192,11 @@ export function ConfigurationView() {
             );
           })}
         </Tabs.List>
+
+        {/* TAB 0: SYSTEM & APP ONBOARDING / CONNECTORS (POWERSHELL, LDAP, ENTRA, EXCHANGE, API, SCIM) */}
+        <Tabs.Content value="apps-connectors" className="focus:outline-none">
+          <ConfigurationConnectorsTab />
+        </Tabs.Content>
 
         {/* TAB 0A: DATA OBJECTS, PROPERTIES, TYPES & SENSITIVE FIELD MASKING */}
         <Tabs.Content value="objects-schema" className="focus:outline-none">

@@ -87,6 +87,15 @@ import {
   type SmtpConfig,
   type SystemAdoptionMapping,
 } from '@/data/demoSampleData';
+import {
+  INITIAL_CONFIGURED_CONNECTORS,
+  getConnectorMeta,
+  redactSecretsInText,
+  type ConnectorAttributeMapping,
+  type ConnectorEndpointDef,
+  type DemoConnectorConfig,
+  type PowerShellOperationKey,
+} from '@/data/connectorCatalogData';
 import { useSceneStore } from '@/store/useSceneStore';
 
 function timeNow(): string {
@@ -151,6 +160,7 @@ interface DemoStore {
   platformConfig: PlatformConfig;
   schemaObjects: DemoSchemaObject[];
   customWorkflows: DemoCustomWorkflow[];
+  configuredConnectors: DemoConnectorConfig[];
   auditLog: DemoAuditEntry[];
 
   setActiveSection: (section: DemoSectionId) => void;
@@ -440,6 +450,37 @@ interface DemoStore {
   mitigatePolicyViolation: (policyId: string) => void;
 
   runPocScenario: (scenario: 'joiner' | 'sod' | 'orphan' | 'ai-agent') => void;
+
+  // System & App Connector Onboarding / Configuration actions
+  addConfiguredConnector: (connector: DemoConnectorConfig) => void;
+  updateConfiguredConnector: (
+    connectorId: string,
+    patch: Partial<DemoConnectorConfig>
+  ) => void;
+  deleteConfiguredConnector: (connectorId: string) => void;
+  testConnectorConnection: (connectorId: string) => void;
+  addConnectorMapping: (
+    connectorId: string,
+    mapping: Omit<ConnectorAttributeMapping, 'id'>
+  ) => void;
+  updateConnectorMapping: (
+    connectorId: string,
+    mappingId: string,
+    patch: Partial<ConnectorAttributeMapping>
+  ) => void;
+  deleteConnectorMapping: (connectorId: string, mappingId: string) => void;
+  addConnectorEndpoint: (
+    connectorId: string,
+    endpoint: Omit<ConnectorEndpointDef, 'id'>
+  ) => void;
+  toggleConnectorEndpoint: (connectorId: string, endpointId: string) => void;
+  updateConnectorScript: (
+    connectorId: string,
+    operation: PowerShellOperationKey,
+    scriptContent: string
+  ) => void;
+  logSecretRevealAudit: (connectorName: string, secretLabel: string) => void;
+
   resetAllDemoData: () => void;
 }
 
@@ -486,6 +527,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   platformConfig: INITIAL_PLATFORM_CONFIG,
   schemaObjects: INITIAL_SCHEMA_OBJECTS,
   customWorkflows: INITIAL_CUSTOM_WORKFLOWS,
+  configuredConnectors: INITIAL_CONFIGURED_CONNECTORS,
   auditLog: INITIAL_DEMO_AUDIT,
 
   setActiveSection: (section) => set({ activeSection: section }),
@@ -5989,6 +6031,291 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     }
   },
 
+  addConfiguredConnector: (connector) => {
+    const meta = getConnectorMeta(connector.connectorType);
+    const appExists = get().applications.some(
+      (a) => a.name.toLowerCase() === connector.name.toLowerCase()
+    );
+    const newApp: DemoApplication | null = appExists
+      ? null
+      : {
+          id: `app-${Date.now()}`,
+          name: connector.name,
+          category: connector.category,
+          tier: connector.tier,
+          accounts: connector.connectorType === 'powershell' ? 412 : 128,
+          entitlements: connector.connectorType === 'powershell' ? 18 : 24,
+          connector: `${meta.shortLabel} (${meta.protocol})`,
+          parity: 100,
+          status: 'Synced',
+          lastSync: 'Just now',
+        };
+    set((s) => ({
+      configuredConnectors: [connector, ...s.configuredConnectors],
+      applications: newApp ? [newApp, ...s.applications] : s.applications,
+      toastMessage: `Onboarded "${connector.name}" using ${meta.label} (credentials & connection string masked in Vault).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Connector Studio',
+          processTag: connector.code,
+          tone: 'emerald',
+          action: `Onboarded target system "${connector.name}" (${meta.label}) with ${connector.mappings.length} attribute mappings & masked vault secrets`,
+          target: connector.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  updateConfiguredConnector: (connectorId, patch) => {
+    const existing = get().configuredConnectors.find((c) => c.id === connectorId);
+    if (!existing) return;
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId ? { ...c, ...patch } : c
+      ),
+      toastMessage: `Saved configuration for "${patch.name ?? existing.name}" (all secrets masked).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Connector Studio',
+          processTag: existing.code,
+          tone: 'sky',
+          action: `Updated connector configuration & policies for "${patch.name ?? existing.name}"`,
+          target: patch.name ?? existing.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  deleteConfiguredConnector: (connectorId) => {
+    const existing = get().configuredConnectors.find((c) => c.id === connectorId);
+    if (!existing) return;
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.filter((c) => c.id !== connectorId),
+      toastMessage: `Removed connector "${existing.name}" (${existing.code}).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Connector Studio',
+          processTag: existing.code,
+          tone: 'amber',
+          action: `Decommissioned connector "${existing.name}"`,
+          target: existing.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  testConnectorConnection: (connectorId) => {
+    const conn = get().configuredConnectors.find((c) => c.id === connectorId);
+    if (!conn) return;
+    const meta = getConnectorMeta(conn.connectorType);
+    const stamp = timeNow();
+    const today = new Date().toISOString().slice(0, 10);
+    const secretVals = [
+      conn.connectionString,
+      ...conn.credentials.filter((cr) => cr.isSecret).map((cr) => cr.value),
+    ];
+    const latency =
+      conn.connectorType === 'ldap-ad'
+        ? 29
+        : conn.connectorType === 'entra-id'
+          ? 84
+          : conn.connectorType === 'powershell'
+            ? 114
+            : conn.connectorType === 'exchange'
+              ? 142
+              : conn.connectorType === 'scim'
+                ? 68
+                : 76;
+
+    const rawLogs =
+      conn.connectorType === 'powershell'
+        ? [
+            `[${stamp}] Establishing ${conn.powershell?.transport ?? 'WinRM over HTTPS (5986)'} to ${conn.powershell?.executionHost ?? 'win-iga-worker01.corp.identra.net'}`,
+            `[${stamp}] Loading Vault secret ${conn.connectionStringVaultRef ?? 'kv://identra-prod/secret'} -> $Vault.ConnectionString=${conn.connectionString}`,
+            `[${stamp}] Executing Test-Connection.ps1 under ExecutionPolicy=${conn.powershell?.executionPolicy ?? 'RemoteSigned'}`,
+            `[${stamp}] Handshake OK · Modules verified (${(conn.powershell?.requiredModules ?? ['SqlServer']).join(', ')}) · Latency ${latency}ms`,
+          ]
+        : conn.connectorType === 'ldap-ad'
+          ? [
+              `[${stamp}] Opening LDAPS socket (${String(conn.settings.domainFqdn ?? 'dc01.corp.identra.net')}:${String(conn.settings.port ?? 636)})`,
+              `[${stamp}] Binding service account with Password=${conn.credentials.find((c) => c.isSecret)?.value ?? 'secret'}`,
+              `[${stamp}] RootDSE verified · Paged search control 1.2.840.113556.1.4.319 supported · Latency ${latency}ms`,
+            ]
+          : [
+              `[${stamp}] Sending authenticated handshake to ${meta.label} endpoint (${conn.endpoints[0]?.pathOrTarget ?? '/health'})`,
+              `[${stamp}] Auth header injected via Vault (${conn.connectionStringVaultRef ?? 'kv://vault'}) Token=${conn.credentials.find((c) => c.isSecret)?.value ?? 'token'}`,
+              `[${stamp}] HTTP 200 OK · TLS 1.3 verified · Schema discovery returned ${conn.mappings.length + 4} attributes · Latency ${latency}ms`,
+            ];
+
+    const sanitizedLogs = rawLogs.map((l) => redactSecretsInText(l, secretVals));
+    const discoveredSchemas =
+      conn.connectorType === 'ldap-ad'
+        ? ['user', 'group', 'organizationalUnit', 'computer']
+        : conn.connectorType === 'entra-id'
+          ? ['users', 'groups', 'subscribedSkus', 'directoryRoles']
+          : conn.connectorType === 'exchange'
+            ? ['EXOMailbox', 'SharedMailbox', 'DistributionGroup', 'LitigationHold']
+            : conn.connectorType === 'scim'
+              ? ['urn:ietf:params:scim:schemas:core:2.0:User', 'EnterpriseUser', 'Group']
+              : conn.connectorType === 'powershell'
+                ? ['IamAccounts (JSON)', 'IamRoles (JSON)', 'DepartmentLookup']
+                : ['Users (/users)', 'Roles (/roles)', 'Entitlements'];
+
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId
+          ? {
+              ...c,
+              status: 'Connected',
+              lastTest: {
+                testedAt: `${today} ${stamp.slice(0, 5)}`,
+                success: true,
+                latencyMs: latency,
+                endpointChecked:
+                  c.powershell?.executionHost ??
+                  c.endpoints[0]?.pathOrTarget ??
+                  meta.protocol,
+                tlsProtocol: 'TLS 1.3 (AES-256-GCM)',
+                discoveredSchemas,
+                logLines: sanitizedLogs,
+              },
+            }
+          : c
+      ),
+      toastMessage: `Connection test passed for ${conn.name} (${latency}ms, all secrets redacted).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'Connector Studio',
+          processTag: conn.code,
+          tone: 'emerald',
+          action: `Tested connectivity for "${conn.name}" (${meta.shortLabel}) — Passed in ${latency}ms`,
+          target: conn.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  addConnectorMapping: (connectorId, mapping) => {
+    const conn = get().configuredConnectors.find((c) => c.id === connectorId);
+    if (!conn) return;
+    const next: ConnectorAttributeMapping = {
+      ...mapping,
+      id: `map-${Date.now()}`,
+    };
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId ? { ...c, mappings: [...c.mappings, next] } : c
+      ),
+      toastMessage: `Added mapping ${mapping.identityAttribute} ↔ ${mapping.targetAttribute} on ${conn.name}.`,
+    }));
+  },
+
+  updateConnectorMapping: (connectorId, mappingId, patch) => {
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId
+          ? {
+              ...c,
+              mappings: c.mappings.map((m) =>
+                m.id === mappingId ? { ...m, ...patch } : m
+              ),
+            }
+          : c
+      ),
+    }));
+  },
+
+  deleteConnectorMapping: (connectorId, mappingId) => {
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId
+          ? { ...c, mappings: c.mappings.filter((m) => m.id !== mappingId) }
+          : c
+      ),
+      toastMessage: 'Removed attribute mapping rule.',
+    }));
+  },
+
+  addConnectorEndpoint: (connectorId, endpoint) => {
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId
+          ? {
+              ...c,
+              endpoints: [...c.endpoints, { ...endpoint, id: `ep-${Date.now()}` }],
+            }
+          : c
+      ),
+      toastMessage: `Added ${endpoint.operation} endpoint (${endpoint.method}).`,
+    }));
+  },
+
+  toggleConnectorEndpoint: (connectorId, endpointId) => {
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId
+          ? {
+              ...c,
+              endpoints: c.endpoints.map((ep) =>
+                ep.id === endpointId ? { ...ep, enabled: !ep.enabled } : ep
+              ),
+            }
+          : c
+      ),
+    }));
+  },
+
+  updateConnectorScript: (connectorId, operation, scriptContent) => {
+    const conn = get().configuredConnectors.find((c) => c.id === connectorId);
+    if (!conn || !conn.powershell) return;
+    set((s) => ({
+      configuredConnectors: s.configuredConnectors.map((c) =>
+        c.id === connectorId && c.powershell
+          ? {
+              ...c,
+              powershell: {
+                ...c.powershell,
+                scripts: {
+                  ...c.powershell.scripts,
+                  [operation]: scriptContent,
+                },
+              },
+            }
+          : c
+      ),
+      toastMessage: `Saved PowerShell "${operation}" script on ${conn.name}.`,
+    }));
+  },
+
+  logSecretRevealAudit: (connectorName, secretLabel) => {
+    set((s) => ({
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'IAM Administrator (Priya Nair)',
+          processTag: 'VAULT-VIEW',
+          tone: 'amber',
+          action: `Temporarily unmasked sensitive credential "${secretLabel}" for inspection`,
+          target: connectorName,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
   resetAllDemoData: () => {
     useSceneStore.getState().resetDashboardDemo();
     set({
@@ -6027,6 +6354,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       platformConfig: INITIAL_PLATFORM_CONFIG,
       schemaObjects: INITIAL_SCHEMA_OBJECTS,
       customWorkflows: INITIAL_CUSTOM_WORKFLOWS,
+      configuredConnectors: INITIAL_CONFIGURED_CONNECTORS,
       auditLog: INITIAL_DEMO_AUDIT,
       selectedPersonId: null,
       toastMessage: 'Reset all IDENTRA proof-of-concept sample data to initial baseline.',
