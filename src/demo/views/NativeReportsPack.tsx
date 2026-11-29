@@ -18,9 +18,45 @@ import {
 import {
   computeLicensedIdentitiesByType,
   evaluateSkuBirthrightDemand,
+  type DemoReviewItem,
 } from '@/data/demoSampleData';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
+
+export function getReviewAccessOutcome(review: DemoReviewItem): {
+  outcomeLabel: 'Access Kept' | 'Access Removed' | 'Pending Decision';
+  answerLabel: 'Approved (Keep)' | 'Revoked (Remove)' | 'Awaiting Answer';
+  whoAnswered: string;
+  reasonText: string;
+  stepsSummary: string;
+} {
+  const outcomeLabel =
+    review.decision === 'Approved'
+      ? 'Access Kept'
+      : review.decision === 'Revoked'
+        ? 'Access Removed'
+        : 'Pending Decision';
+
+  const answerLabel =
+    review.decision === 'Approved'
+      ? 'Approved (Keep)'
+      : review.decision === 'Revoked'
+        ? 'Revoked (Remove)'
+        : 'Awaiting Answer';
+
+  const whoAnswered =
+    review.decision === 'Pending'
+      ? `Assigned: ${review.reviewer}`
+      : review.decidedBy ?? review.reviewer;
+
+  const reasonText = review.decisionReason ?? review.reason;
+
+  const stepsSummary = review.workflowStages
+    .map((st, idx) => `${idx + 1}. ${st.step} (${st.assignee} — ${st.status})`)
+    .join(' → ');
+
+  return { outcomeLabel, answerLabel, whoAnswered, reasonText, stepsSummary };
+}
 
 /* -------------------------------------------------------------------------- */
 /* 1. Access Reviews & Attestation Cases Report                               */
@@ -30,14 +66,26 @@ import { cn } from '@/lib/cn';
 export function AccessReviewsAttestationReport({
   needle,
   appFilter,
+  onOpenPerson,
 }: {
   needle: string;
   appFilter: string;
+  onOpenPerson?: (personId: string) => void;
 }) {
   const reviews = useDemoStore((s) => s.reviews);
   const decideReviewItem = useDemoStore((s) => s.decideReviewItem);
   const setSelectedPersonId = useDemoStore((s) => s.setSelectedPersonId);
   const setActiveSection = useDemoStore((s) => s.setActiveSection);
+
+  const openPerson = (personId: string) => {
+    if (onOpenPerson) {
+      onOpenPerson(personId);
+    } else {
+      setSelectedPersonId(personId);
+      setActiveSection('people');
+    }
+  };
+  void openPerson;
 
   const [outcomeFilter, setOutcomeFilter] = useState<'All' | 'Kept' | 'Removed' | 'Pending'>(
     'All'
@@ -324,12 +372,19 @@ export function AccessReviewsAttestationReport({
 /* 2. Access Marketplace Requests & Leave Delegation Report                   */
 /* -------------------------------------------------------------------------- */
 
-export function AccessRequestsReport({ needle }: { needle: string }) {
+export function AccessRequestsReport({
+  needle,
+  appFilter = 'All',
+}: {
+  needle: string;
+  appFilter?: string;
+}) {
   const accessRequests = useDemoStore((s) => s.accessRequests);
   const leaveDelegation = useDemoStore((s) => s.leaveDelegation);
   const setActiveSection = useDemoStore((s) => s.setActiveSection);
 
   const filtered = accessRequests.filter((r) => {
+    if (appFilter !== 'All' && r.application !== appFilter) return false;
     if (!needle) return true;
     return `${r.requestCode} ${r.targetPersonName} ${r.requestedByName} ${r.resourceName} ${r.application} ${r.status} ${r.motivation}`
       .toLowerCase()
@@ -413,9 +468,9 @@ export function AccessRequestsReport({ needle }: { needle: string }) {
                   </td>
                   <td className="px-4 py-3.5">
                     <div className="space-y-1 font-mono text-[10px]">
-                      {req.stages.map((st) => (
-                        <div key={st.id} className="flex items-center gap-1">
-                          <span className="font-bold text-slate-700">{st.stepOrder}.</span>
+                      {req.stages.map((st, idx) => (
+                        <div key={`${req.id}-st-${idx}`} className="flex items-center gap-1">
+                          <span className="font-bold text-slate-700">{idx + 1}.</span>
                           <span>{st.approverName}</span>
                           <span className="text-slate-400">({st.status})</span>
                         </div>
@@ -1099,7 +1154,7 @@ export function LifecycleAdoptionsReport({ needle }: { needle: string }) {
             >
               <div>
                 <div className="font-semibold text-[#0F172A]">
-                  {c.requestCode} · {c.fullName}
+                  {c.requestCode} · {c.firstName} {c.lastName}
                 </div>
                 <div className="font-mono text-[10px] text-slate-500">
                   {c.vendorCompany} · Sponsor: {c.sponsorName}
