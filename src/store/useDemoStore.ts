@@ -102,6 +102,13 @@ interface DemoStore {
     | 'accounts'
     | 'orphaned'
     | 'unapproved'
+    | 'access-reviews'
+    | 'access-requests'
+    | 'governance-assurance'
+    | 'licenses'
+    | 'ad-structure'
+    | 'lifecycle-adoptions'
+    | 'role-mining-ops'
     | 'identity-changes'
     | 'birthrights'
     | 'executive';
@@ -5801,16 +5808,38 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     const item = get().reviews.find((r) => r.id === reviewId);
     if (!item) return;
 
+    const today = new Date().toISOString().slice(0, 10);
+    const stamp = timeNow();
+    const defaultReason =
+      decision === 'Approved'
+        ? `Attested & kept by ${item.reviewer} — ${item.reason}`
+        : `Revoked by ${item.reviewer} — ${item.reason}`;
+    const outcomeText =
+      decision === 'Approved'
+        ? 'Access Kept (Certified through next cycle)'
+        : `Access Removed (Revocation triggered on ${item.application})`;
+
     const updatedReviews = get().reviews.map((r) =>
-      r.id === reviewId ? { ...r, decision } : r
+      r.id === reviewId
+        ? {
+            ...r,
+            decision,
+            decidedBy: r.reviewer,
+            decidedAt: `${today} ${stamp.slice(0, 5)}`,
+            decisionReason: defaultReason,
+            provisioningOutcome: outcomeText,
+            workflowStages: r.workflowStages.map((st) => ({
+              ...st,
+              status: 'Completed' as const,
+            })),
+          }
+        : r
     );
     const allDone = updatedReviews.every((r) => r.decision !== 'Pending');
     if (allDone) {
       useSceneStore.getState().resolveAttentionItem('att-reviews');
     }
 
-    const today = new Date().toISOString().slice(0, 10);
-    const stamp = timeNow();
     const { smtp, emailTemplate } = get().platformConfig;
     const revMsgCode = `EML-${7049 + get().emailNotifications.length}`;
     const reviewTemplateData: BrandedEmailTemplateInput = {
@@ -5877,12 +5906,31 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
 
   autoCompleteReviews: () => {
     useSceneStore.getState().resolveAttentionItem('att-reviews');
+    const today = new Date().toISOString().slice(0, 10);
+    const stamp = timeNow().slice(0, 5);
     set((s) => ({
-      reviews: s.reviews.map((r) =>
-        r.decision === 'Pending'
-          ? { ...r, decision: r.aiRecommendation === 'Approve' ? 'Approved' : 'Revoked' }
-          : r
-      ),
+      reviews: s.reviews.map((r) => {
+        if (r.decision !== 'Pending') return r;
+        const nextDecision = r.aiRecommendation === 'Approve' ? 'Approved' : 'Revoked';
+        return {
+          ...r,
+          decision: nextDecision,
+          decidedBy: `${r.reviewer} (via Process++ Auto-Attest)`,
+          decidedAt: `${today} ${stamp}`,
+          decisionReason:
+            nextDecision === 'Approved'
+              ? `Kept per Process++ low-risk verification — ${r.reason}`
+              : `Removed per Process++ high-risk recommendation — ${r.reason}`,
+          provisioningOutcome:
+            nextDecision === 'Approved'
+              ? 'Access Kept (Certified)'
+              : `Access Removed (Revoked on ${r.application})`,
+          workflowStages: r.workflowStages.map((st) => ({
+            ...st,
+            status: 'Completed' as const,
+          })),
+        };
+      }),
       toastMessage: 'Completed all pending Access Reviews using Process++ risk recommendations.',
       auditLog: [
         {

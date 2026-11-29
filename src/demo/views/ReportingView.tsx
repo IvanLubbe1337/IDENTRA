@@ -5,9 +5,12 @@ import {
   ArrowUpRight,
   BarChart3,
   CheckCircle2,
+  ClipboardCheck,
+  CreditCard,
   Download,
   FileJson,
   FileSpreadsheet,
+  FolderTree,
   GitMerge,
   History,
   KeyRound,
@@ -16,24 +19,45 @@ import {
   Scissors,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
+  Sparkles,
   Trash2,
   UserCheck,
+  UserMinus,
   UserX,
 } from 'lucide-react';
 import {
   evaluateBirthrightMatches,
+  evaluateSkuBirthrightDemand,
   type IdentityHistoryEntry,
 } from '@/data/demoSampleData';
+import {
+  AccessRequestsReport,
+  AccessReviewsAttestationReport,
+  AdStructuralReport,
+  getReviewAccessOutcome,
+  GovernanceAssuranceReport,
+  LicenseInventoryReport,
+  LifecycleAdoptionsReport,
+  RoleMiningOpsReport,
+} from '@/demo/views/NativeReportsPack';
 import { Tabs } from '@/components/ui/Primitives';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
 type ReportTabId =
+  | 'access-reviews'
+  | 'access-requests'
   | 'entitlements'
   | 'empty-entitlements'
   | 'accounts'
   | 'orphaned'
   | 'unapproved'
+  | 'governance-assurance'
+  | 'licenses'
+  | 'ad-structure'
+  | 'lifecycle-adoptions'
+  | 'role-mining-ops'
   | 'identity-changes'
   | 'birthrights'
   | 'executive';
@@ -43,11 +67,18 @@ const REPORT_TABS: {
   label: string;
   icon: typeof KeyRound;
 }[] = [
+  { id: 'access-reviews', label: 'Access Reviews & Attestations', icon: ClipboardCheck },
+  { id: 'access-requests', label: 'Access Requests', icon: ShoppingBag },
   { id: 'entitlements', label: 'Entitlements', icon: KeyRound },
   { id: 'empty-entitlements', label: 'Empty Entitlements', icon: Trash2 },
   { id: 'accounts', label: 'Accounts', icon: UserCheck },
   { id: 'orphaned', label: 'Orphaned Accounts', icon: UserX },
   { id: 'unapproved', label: 'Not Approved Entitlements', icon: ShieldAlert },
+  { id: 'governance-assurance', label: 'Governance Assurance', icon: ShieldCheck },
+  { id: 'licenses', label: 'Licenses & SKUs', icon: CreditCard },
+  { id: 'ad-structure', label: 'AD Structure & OUs', icon: FolderTree },
+  { id: 'lifecycle-adoptions', label: 'Leavers & Adoptions', icon: UserMinus },
+  { id: 'role-mining-ops', label: 'Role Mining & Ops', icon: Sparkles },
   { id: 'identity-changes', label: 'Identity Changes', icon: History },
   { id: 'birthrights', label: 'Birthright Coverage', icon: GitMerge },
   { id: 'executive', label: 'Executive Summary', icon: BarChart3 },
@@ -81,10 +112,19 @@ export function ReportingView() {
   const roles = useDemoStore((s) => s.roles);
   const accounts = useDemoStore((s) => s.accounts);
   const reviews = useDemoStore((s) => s.reviews);
+  const accessRequests = useDemoStore((s) => s.accessRequests);
   const policies = useDemoStore((s) => s.policies);
+  const governanceControls = useDemoStore((s) => s.governanceControls);
+  const licenseSkus = useDemoStore((s) => s.licenseSkus);
+  const adOus = useDemoStore((s) => s.adOus);
+  const ouAssignmentPolicies = useDemoStore((s) => s.ouAssignmentPolicies);
+  const predictedLeavers = useDemoStore((s) => s.predictedLeavers);
+  const adoptionRecords = useDemoStore((s) => s.adoptionRecords);
+  const minedRoles = useDemoStore((s) => s.minedRoles);
   const birthrights = useDemoStore((s) => s.birthrights);
   const importRuns = useDemoStore((s) => s.importRuns);
   const provisioningJobs = useDemoStore((s) => s.provisioningJobs);
+  const emailNotifications = useDemoStore((s) => s.emailNotifications);
   const searchQuery = useDemoStore((s) => s.searchQuery);
 
   const revokeEntitlementDrift = useDemoStore((s) => s.revokeEntitlementDrift);
@@ -349,6 +389,166 @@ export function ReportingView() {
   const activeExportPayload = (): { filename: string; rows: Record<string, unknown>[] } => {
     const dateStamp = new Date().toISOString().slice(0, 10);
     switch (activeTab) {
+      case 'access-reviews':
+        return {
+          filename: `identra-access-reviews-attestations-${dateStamp}`,
+          rows: reviews
+            .filter((r) => appFilter === 'All' || r.application === appFilter)
+            .map((r) => {
+              const meta = getReviewAccessOutcome(r);
+              return {
+                caseId: r.id,
+                identity: r.identity,
+                department: r.department,
+                accessType: r.accessType,
+                roleOrEntitlement: r.roleOrEntitlement,
+                application: r.application,
+                workflowCode: r.workflowCode,
+                workflowType: r.workflowType,
+                workflowSteps: meta.stepsSummary,
+                whoAnswered: meta.whoAnswered,
+                answerDecision: meta.answerLabel,
+                decidedAt: r.decidedAt ?? 'Pending',
+                accessOutcome: meta.outcomeLabel,
+                provisioningOutcome: r.provisioningOutcome ?? 'Pending Decision',
+                reason: meta.reasonText,
+                usageSignal: r.usageSignal,
+                monthlyCost: r.monthlyCost ?? '',
+              };
+            }),
+        };
+      case 'access-requests':
+        return {
+          filename: `identra-access-requests-${dateStamp}`,
+          rows: accessRequests
+            .filter((req) => appFilter === 'All' || req.application === appFilter)
+            .map((req) => ({
+              requestCode: req.requestCode,
+              targetIdentity: req.targetPersonName,
+              requestedBy: req.requestedByName,
+              resourceName: req.resourceName,
+              resourceKind: req.resourceKind,
+              application: req.application,
+              selectedAccount: req.selectedAccountName,
+              sodStatus: req.sodStatus,
+              activationDate: req.activationDate,
+              deactivationDate: req.deactivationDate ?? 'Permanent',
+              approvalSteps: req.stages
+                .map((st, idx) => `${idx + 1}. ${st.approverName} (${st.status})`)
+                .join(' -> '),
+              status: req.status,
+              motivation: req.motivation,
+            })),
+        };
+      case 'governance-assurance':
+        return {
+          filename: `identra-governance-assurance-${dateStamp}`,
+          rows: governanceControls.flatMap((ctrl) =>
+            ctrl.violations.map((v) => ({
+              controlCode: ctrl.code,
+              controlName: ctrl.name,
+              domain: ctrl.domain,
+              severity: ctrl.severity,
+              preventativeEnabled: ctrl.preventativeEnabled ? 'ON' : 'OFF',
+              detectiveEnabled: ctrl.detectiveEnabled ? 'ON' : 'OFF',
+              flaggedObject: v.objectName,
+              objectType: v.objectType,
+              detail: v.detail,
+              remediationOutcome: v.remediationOutcome ?? v.suggestedFix,
+              deletionJobCode: v.deletionJobCode ?? '',
+              status: v.resolved ? 'Resolved' : 'Open',
+            }))
+          ),
+        };
+      case 'licenses':
+        return {
+          filename: `identra-license-inventory-${dateStamp}`,
+          rows: evaluateSkuBirthrightDemand(licenseSkus, birthrights, people).map((ev) => ({
+            skuCode: ev.sku.skuCode,
+            skuName: ev.sku.name,
+            vendor: ev.sku.vendor,
+            tier: ev.sku.tier,
+            totalPurchased: ev.sku.totalPurchased,
+            consumed: ev.sku.consumed,
+            availableSeats: ev.availableSeats,
+            utilizationPct: `${ev.utilizationPct}%`,
+            birthrightProjectedSeats: ev.birthrightProjectedSeats,
+            capacityStatus: ev.status,
+            shortfallSeats: ev.shortfallSeats,
+            reclaimableInactive: ev.sku.reclaimableInactive,
+            monthlyCostPerSeatZar: `R${ev.sku.monthlyCostZar}`,
+            totalMonthlySpendZar: `R${ev.sku.consumed * ev.sku.monthlyCostZar}`,
+          })),
+        };
+      case 'ad-structure':
+        return {
+          filename: `identra-ad-structural-ous-${dateStamp}`,
+          rows: adOus.map((ou) => ({
+            objectGuid: ou.objectGuid,
+            ouName: ou.name,
+            distinguishedName: ou.distinguishedName,
+            domain: ou.domain,
+            businessOwner: ou.businessOwner ?? 'Unassigned',
+            technicalCustodian: ou.technicalCustodian ?? 'Unassigned',
+            users: ou.childCounts.users,
+            groups: ou.childCounts.groups,
+            computers: ou.childCounts.computers,
+            governanceState: ou.governanceState,
+            riskScore: ou.riskScore,
+            complianceFlags: ou.complianceFlags.join('; '),
+          })),
+        };
+      case 'lifecycle-adoptions':
+        return {
+          filename: `identra-leavers-and-adoptions-${dateStamp}`,
+          rows: [
+            ...predictedLeavers.map((l) => ({
+              recordType: 'Predicted Leaver',
+              subject: `${l.identityName} (${l.employeeNumber})`,
+              departmentOrSource: `${l.department} · ${l.predictionSource}`,
+              effectiveDate: l.scheduledExitDate,
+              calculatedImpact: l.calculatedChanges
+                .map((c) => `${c.operation} ${c.objectName}`)
+                .join('; '),
+              status: l.status,
+            })),
+            ...adoptionRecords.map((a) => ({
+              recordType: 'Orphan Adoption',
+              subject: `${a.originalAccountName} -> ${a.targetIdentityName}`,
+              departmentOrSource: `${a.originalSource} · ${a.classification}`,
+              effectiveDate: a.adoptionDate,
+              calculatedImpact: `${a.actionKind} (${a.approvalReference})`,
+              status: a.status,
+            })),
+          ],
+        };
+      case 'role-mining-ops':
+        return {
+          filename: `identra-role-mining-and-ops-${dateStamp}`,
+          rows: [
+            ...minedRoles.map((m) => ({
+              category: 'Mined Role Candidate',
+              code: m.code,
+              target: m.suggestedRoleName,
+              detail: `${m.confidenceScore}% confidence · ${m.matchedIdentitiesCount} identities`,
+              status: m.status,
+            })),
+            ...provisioningJobs.map((j) => ({
+              category: 'Provisioning Job',
+              code: j.jobCode,
+              target: `${j.application} (${j.identity})`,
+              detail: `${j.operation}: ${j.entitlementOrRole} · ${j.triggeredBy}`,
+              status: j.status,
+            })),
+            ...emailNotifications.map((e) => ({
+              category: 'Email Delivery',
+              code: e.messageCode,
+              target: `${e.recipientName} <${e.recipientEmail}>`,
+              detail: e.subject,
+              status: e.status,
+            })),
+          ],
+        };
       case 'entitlements':
         return {
           filename: `identra-entitlements-report-${dateStamp}`,
@@ -462,6 +662,13 @@ export function ReportingView() {
             { metric: 'Not Approved Entitlements', value: unapprovedRows.length },
             { metric: 'Active SoD / Policy Violations', value: policies.reduce((s, p) => s + p.violations, 0) },
             { metric: 'Pending Access Reviews', value: reviews.filter((r) => r.decision === 'Pending').length },
+            { metric: 'Certified Access Kept', value: reviews.filter((r) => r.decision === 'Approved').length },
+            { metric: 'Certified Access Removed', value: reviews.filter((r) => r.decision === 'Revoked').length },
+            { metric: 'Open Governance Assurance Violations', value: totalOpenGaViolations },
+            { metric: 'License SKUs Exceeding Pool', value: totalOverrunSkus },
+            { metric: 'Non-Compliant / Discovered AD OUs', value: totalNonCompliantOus },
+            { metric: 'Active OU Assignment Policies', value: totalActiveOuPolicies },
+            { metric: 'Predicted Future Leavers', value: totalPredictedLeavers },
             { metric: 'Shadow AI / NHI Drift', value: nonHumans.filter((n) => n.status === 'Shadow Drift').length },
             { metric: 'Active Birthright Rules', value: birthrights.filter((b) => b.status === 'Active').length },
           ],
@@ -508,6 +715,20 @@ export function ReportingView() {
     0
   );
 
+  const totalPendingReviews = reviews.filter((r) => r.decision === 'Pending').length;
+  const totalOpenGaViolations = governanceControls.reduce(
+    (sum, c) => sum + c.violations.filter((v) => !v.resolved).length,
+    0
+  );
+  const totalOverrunSkus = evaluateSkuBirthrightDemand(
+    licenseSkus,
+    birthrights,
+    people
+  ).filter((ev) => ev.exceedsPool).length;
+  const totalNonCompliantOus = adOus.filter((ou) => ou.governanceState !== 'Managed').length;
+  const totalPredictedLeavers = predictedLeavers.filter((l) => l.status !== 'Offboarded').length;
+  const totalActiveOuPolicies = ouAssignmentPolicies.filter((p) => p.status === 'Active').length;
+
   return (
     <div className="space-y-5">
       {/* Header & Export Actions */}
@@ -517,7 +738,7 @@ export function ReportingView() {
             Governance &amp; Identity Reporting
           </h1>
           <p className="text-sm text-slate-500">
-            Live audit-ready reports across entitlements, target accounts, orphaned accounts, unapproved grants, and per-identity change history.
+            Native audit-ready reports across every module: access review attestations, requests, entitlements, accounts, assurance controls, licenses, AD OUs, leavers, role mining, and executive posture.
           </p>
         </div>
 
@@ -672,13 +893,23 @@ export function ReportingView() {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             const badge =
-              tab.id === 'empty-entitlements' && totalEmptyFlagged > 0
-                ? totalEmptyFlagged
-                : tab.id === 'orphaned' && totalOrphans > 0
-                  ? totalOrphans
-                  : tab.id === 'unapproved' && totalUnapproved > 0
-                    ? totalUnapproved
-                    : null;
+              tab.id === 'access-reviews' && totalPendingReviews > 0
+                ? totalPendingReviews
+                : tab.id === 'empty-entitlements' && totalEmptyFlagged > 0
+                  ? totalEmptyFlagged
+                  : tab.id === 'orphaned' && totalOrphans > 0
+                    ? totalOrphans
+                    : tab.id === 'unapproved' && totalUnapproved > 0
+                      ? totalUnapproved
+                      : tab.id === 'governance-assurance' && totalOpenGaViolations > 0
+                        ? totalOpenGaViolations
+                        : tab.id === 'licenses' && totalOverrunSkus > 0
+                          ? totalOverrunSkus
+                          : tab.id === 'ad-structure' && totalNonCompliantOus > 0
+                            ? totalNonCompliantOus
+                            : tab.id === 'lifecycle-adoptions' && totalPredictedLeavers > 0
+                              ? totalPredictedLeavers
+                              : null;
             return (
               <Tabs.Trigger
                 key={tab.id}
@@ -703,7 +934,9 @@ export function ReportingView() {
         </Tabs.List>
 
         {/* Shared Target Application Filter (for App-scoped Reports) */}
-        {(activeTab === 'entitlements' ||
+        {(activeTab === 'access-reviews' ||
+          activeTab === 'access-requests' ||
+          activeTab === 'entitlements' ||
           activeTab === 'empty-entitlements' ||
           activeTab === 'accounts' ||
           activeTab === 'orphaned' ||
@@ -731,6 +964,45 @@ export function ReportingView() {
             </div>
           </div>
         )}
+
+        {/* 0A. ACCESS REVIEWS & ATTESTATIONS REPORT */}
+        <Tabs.Content value="access-reviews" className="focus:outline-none">
+          <AccessReviewsAttestationReport
+            appFilter={appFilter}
+            needle={needle}
+            onOpenPerson={openPersonProfile}
+          />
+        </Tabs.Content>
+
+        {/* 0B. ACCESS REQUESTS & DELEGATION REPORT */}
+        <Tabs.Content value="access-requests" className="focus:outline-none">
+          <AccessRequestsReport appFilter={appFilter} needle={needle} />
+        </Tabs.Content>
+
+        {/* 0C. GOVERNANCE ASSURANCE REPORT */}
+        <Tabs.Content value="governance-assurance" className="focus:outline-none">
+          <GovernanceAssuranceReport needle={needle} />
+        </Tabs.Content>
+
+        {/* 0D. LICENSES & SKUS REPORT */}
+        <Tabs.Content value="licenses" className="focus:outline-none">
+          <LicenseInventoryReport needle={needle} />
+        </Tabs.Content>
+
+        {/* 0E. AD STRUCTURAL GOVERNANCE & OU POLICIES REPORT */}
+        <Tabs.Content value="ad-structure" className="focus:outline-none">
+          <AdStructuralReport needle={needle} />
+        </Tabs.Content>
+
+        {/* 0F. PREDICTED LEAVERS, ORPHAN ADOPTIONS & ONBOARDING REPORT */}
+        <Tabs.Content value="lifecycle-adoptions" className="focus:outline-none">
+          <LifecycleAdoptionsReport needle={needle} />
+        </Tabs.Content>
+
+        {/* 0G. ROLE MINING, PROVISIONING, IMPORTS & EMAIL OPS REPORT */}
+        <Tabs.Content value="role-mining-ops" className="focus:outline-none">
+          <RoleMiningOpsReport needle={needle} />
+        </Tabs.Content>
 
         {/* 1. ENTITLEMENTS REPORT */}
         <Tabs.Content value="entitlements" className="focus:outline-none">

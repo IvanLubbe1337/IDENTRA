@@ -311,6 +311,10 @@ export interface DemoReviewItem {
   aiRecommendation: 'Approve' | 'Revoke';
   reason: string;
   decision: 'Pending' | 'Approved' | 'Revoked';
+  decidedBy?: string;
+  decidedAt?: string;
+  decisionReason?: string;
+  provisioningOutcome?: string;
 }
 
 export interface DemoPolicy {
@@ -1683,6 +1687,114 @@ export const INITIAL_DEMO_REVIEWS: DemoReviewItem[] = [
     aiRecommendation: 'Approve',
     reason: 'Compliant ephemeral JIT role with full audit trail and manager sign-off.',
     decision: 'Pending',
+  },
+  {
+    id: 'rev-hist-kept',
+    personId: 'p-lucas',
+    identity: 'Lucas Meyer',
+    identityTitle: 'Head of Data Governance',
+    department: 'Data Governance & Analytics',
+    accessType: 'Business Role',
+    roleOrEntitlement: 'Snowflake Data Steward',
+    technicalId: 'SNOWFLAKE_ROLE: PII_GOVERNANCE_STEWARD',
+    parentBusinessRole: 'Business Role: Enterprise Data Stewardship',
+    application: 'Snowflake PII Lake',
+    reviewer: 'Hannah Lindqvist',
+    workflowType: 'Data Owner & SecOps Approval',
+    workflowCode: 'WF-REV-DATA-03',
+    triggeredBy: 'Scheduled Q4 GDPR Art. 32 Tier-0 Data Stewardship Certification',
+    triggeredAt: '2026-11-17 08:00',
+    escalationPolicy: 'Escalate to CISO after 7d SLA',
+    workflowStages: [
+      { step: 'Stage 1', approverRole: 'Line Manager / CDO Approval', assignee: 'Hannah Lindqvist', status: 'Completed' },
+      { step: 'Stage 2', approverRole: 'Data SecOps Verification', assignee: 'Security Ops', status: 'Completed' },
+    ],
+    identitySnapshot: {
+      employeeNumber: 'EMP-10277',
+      email: 'lucas.meyer@identra-corp.io',
+      location: 'Zurich, CH',
+      contractType: 'Full-Time Permanent (FTE)',
+      manager: 'Hannah Lindqvist',
+      riskScore: 19,
+      lastLogin: 'Today 09:12',
+      activeGrantsCount: 5,
+    },
+    entitlementDetails: {
+      description: 'Tier-0 PII masking policy and governance stewardship role in Snowflake PII Lake.',
+      owner: 'Hannah Lindqvist',
+      ownerRole: 'Chief Data Officer',
+      sensitivity: 'Critical',
+      grantedOn: '2024-06-15',
+      lastUsed: 'Today 09:12',
+      totalHolders: 4,
+      nestedPermissions: [
+        'Snowflake: MANAGE MASKING POLICIES',
+        'Snowflake: AUDIT PII ACCESS LOGS',
+      ],
+    },
+    risk: 'Medium',
+    usageSignal: 'Active daily governance sessions · Hardware FIDO2 enforced',
+    aiRecommendation: 'Approve',
+    reason: 'Active CDO-verified PII governance duties with zero SoD violations.',
+    decision: 'Approved',
+    decidedBy: 'Hannah Lindqvist · Security Ops',
+    decidedAt: '2026-11-17 11:05',
+    decisionReason:
+      'Confirmed active Tier-0 GDPR stewardship responsibilities; zero SoD conflicts and hardware FIDO2 verified.',
+    provisioningOutcome: 'Access Kept (Certified through Q1 2027)',
+  },
+  {
+    id: 'rev-hist-revoked',
+    personId: 'p-john',
+    identity: 'John Davies',
+    identityTitle: 'Enterprise Account Director · Mover',
+    department: 'Sales',
+    accessType: 'Entra ID License',
+    roleOrEntitlement: 'Microsoft 365 E5 (SPE_E5)',
+    technicalId: 'ENTRA_SKU: SPE_E5_ENTERPRISE',
+    parentBusinessRole: 'Direct License Assignment (Pre-Transfer)',
+    application: 'Microsoft Entra ID',
+    reviewer: 'Marcus Bell',
+    workflowType: 'Manager Approval',
+    workflowCode: 'WF-REV-MGR-02',
+    triggeredBy: 'Scheduled Q4 License Optimization & Dormant Feature Review',
+    triggeredAt: '2026-11-22 09:00',
+    escalationPolicy: 'Auto-downgrade after 10d SLA if unused',
+    workflowStages: [
+      { step: 'Stage 1', approverRole: 'Line Manager Approval', assignee: 'Marcus Bell', status: 'Completed' },
+      { step: 'Stage 2', approverRole: 'License Operations Reclaim', assignee: 'Identity Operations', status: 'Completed' },
+    ],
+    identitySnapshot: {
+      employeeNumber: 'EMP-10394',
+      email: 'john.davies@identra-corp.io',
+      location: 'New York, US',
+      contractType: 'Full-Time Permanent (FTE)',
+      manager: 'Marcus Bell',
+      riskScore: 28,
+      lastLogin: 'Today 09:47',
+      activeGrantsCount: 6,
+    },
+    entitlementDetails: {
+      description: 'Premium Microsoft 365 E5 compliance and Purview suite (R1,050/mo vs R680/mo for E3).',
+      owner: 'Identity Operations',
+      ownerRole: 'License Governance',
+      sensitivity: 'Standard',
+      grantedOn: '2024-04-01',
+      lastUsed: '94 days ago (E5 features unused)',
+      totalHolders: 1192,
+      nestedPermissions: ['M365 E5 Compliance & Purview', 'Power BI Pro'],
+    },
+    risk: 'Low',
+    usageSignal: '0 E5-exclusive feature logins in 94 days · R370/mo reclaimable',
+    monthlyCost: 'R1,050/mo',
+    aiRecommendation: 'Revoke',
+    reason: 'Unused E5 security/Purview add-ons; downgrade to E3 saves R370/mo.',
+    decision: 'Revoked',
+    decidedBy: 'Marcus Bell',
+    decidedAt: '2026-11-23 10:12',
+    decisionReason:
+      'E5-exclusive compliance features unused for 94 days; approved downgrade to Microsoft 365 E3 saving R370/mo.',
+    provisioningOutcome: 'Access Removed (Downgrade job PRV-9042 queued)',
   },
 ];
 
