@@ -112,6 +112,7 @@ import {
   type EventAttributeMutation,
   type EventPropertyFilter,
   type LifecycleEventRule,
+  type StructuredOrchestratedAction,
   type LifecycleExceptionItem,
   type LifecycleWorkflowDef,
   type MoverChangeScenario,
@@ -578,6 +579,16 @@ interface DemoStore {
   removeEventAttributeMutation: (ruleId: string, mutationId: string) => void;
   addEventRuleAction: (ruleId: string, actionText: string) => void;
   removeEventRuleAction: (ruleId: string, index: number) => void;
+  addStructuredOrchestratedAction: (
+    ruleId: string,
+    action: Omit<StructuredOrchestratedAction, 'id'>
+  ) => void;
+  removeStructuredOrchestratedAction: (ruleId: string, actionId: string) => void;
+  moveStructuredOrchestratedAction: (
+    ruleId: string,
+    actionId: string,
+    direction: 'up' | 'down'
+  ) => void;
 
   toggleLifecycleWorkflow: (workflowId: string) => void;
   replayLifecycleException: (exceptionId: string) => void;
@@ -6894,6 +6905,56 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
           ? { ...r, actions: r.actions.filter((_, i) => i !== index) }
           : r
       ),
+    }));
+  },
+
+  addStructuredOrchestratedAction: (ruleId, action) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              orchestratedActions: [
+                ...r.orchestratedActions,
+                { ...action, id: `oa-${Date.now()}` },
+              ],
+            }
+          : r
+      ),
+      toastMessage: `Bound orchestrated action (${action.actionType}) → ${action.targetRef} via ${action.engine}.`,
+    }));
+  },
+
+  removeStructuredOrchestratedAction: (ruleId, actionId) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              orchestratedActions: r.orchestratedActions.filter(
+                (oa) => oa.id !== actionId
+              ),
+            }
+          : r
+      ),
+      toastMessage: 'Removed orchestrated action step.',
+    }));
+  },
+
+  moveStructuredOrchestratedAction: (ruleId, actionId, direction) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) => {
+        if (r.id !== ruleId) return r;
+        const idx = r.orchestratedActions.findIndex((a) => a.id === actionId);
+        const target = direction === 'up' ? idx - 1 : idx + 1;
+        if (idx < 0 || target < 0 || target >= r.orchestratedActions.length) {
+          return r;
+        }
+        const next = [...r.orchestratedActions];
+        const [item] = next.splice(idx, 1);
+        next.splice(target, 0, item);
+        return { ...r, orchestratedActions: next };
+      }),
     }));
   },
 

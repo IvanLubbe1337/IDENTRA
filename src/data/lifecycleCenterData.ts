@@ -202,6 +202,182 @@ export interface EventAttributeMutation {
   value: string;
 }
 
+export type OrchestratedActionType =
+  | 'grant-entitlement'
+  | 'revoke-entitlement'
+  | 'disable-account'
+  | 'enable-account'
+  | 'move-ad-ou'
+  | 'reclaim-license'
+  | 'run-powershell-script'
+  | 'trigger-workflow'
+  | 'launch-access-review'
+  | 'reassign-ownership'
+  | 'send-email-notification'
+  | 'create-itsm-ticket';
+
+export interface OrchestratedActionCatalogItem {
+  type: OrchestratedActionType;
+  label: string;
+  group: 'Provisioning & Connectors' | 'Workflows & Governance' | 'Notifications & ITSM';
+  engine: 'JML Engine' | 'Policy Engine' | 'Workflow Engine' | 'Provisioning Engine';
+  sourceModule: string;
+  targetSourceKind:
+    | 'entitlement'
+    | 'connector'
+    | 'ad-ou'
+    | 'license-sku'
+    | 'powershell-script'
+    | 'workflow'
+    | 'reviewer-role'
+    | 'owner-target'
+    | 'email-recipient'
+    | 'itsm-channel';
+  defaultTarget: string;
+  defaultParams: string;
+}
+
+export interface StructuredOrchestratedAction {
+  id: string;
+  actionType: OrchestratedActionType;
+  engine: 'JML Engine' | 'Policy Engine' | 'Workflow Engine' | 'Provisioning Engine';
+  targetRef: string;
+  parameters: string;
+  onFailure: 'Halt & Raise Exception' | 'Continue & Log';
+}
+
+export const ORCHESTRATED_ACTION_CATALOG: OrchestratedActionCatalogItem[] = [
+  {
+    type: 'grant-entitlement',
+    label: 'Grant Entitlement / Role',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Access → Entitlements & Connectors',
+    targetSourceKind: 'entitlement',
+    defaultTarget: 'Microsoft 365 E3 (SPE_E3)',
+    defaultParams: 'enforceSod=true, reconcileTag=Policy',
+  },
+  {
+    type: 'revoke-entitlement',
+    label: 'Revoke Entitlement / Role',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Access → Entitlements & Connectors',
+    targetSourceKind: 'entitlement',
+    defaultTarget: 'SAP:FI_PAYMENT_APPROVER',
+    defaultParams: 'graceDays=0, auditReason=EventRule',
+  },
+  {
+    type: 'disable-account',
+    label: 'Disable Target Account & Revoke Sessions',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Configuration → Apps & Connectors',
+    targetSourceKind: 'connector',
+    defaultTarget: 'All Connected Systems',
+    defaultParams: 'revokeRefreshTokens=true, hideFromGal=true',
+  },
+  {
+    type: 'enable-account',
+    label: 'Create / Enable Target Account',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Configuration → Apps & Connectors',
+    targetSourceKind: 'connector',
+    defaultTarget: 'Active Directory (corp.identra.net)',
+    defaultParams: 'scheduleAt=StartDate, sendWelcome=true',
+  },
+  {
+    type: 'move-ad-ou',
+    label: 'Move Active Directory Account to OU',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Governance → AD Structural Gov',
+    targetSourceKind: 'ad-ou',
+    defaultTarget: 'Resolve via OU Assignment Policy',
+    defaultParams: 'respectManualOverride=true, protocol=LDAPS',
+  },
+  {
+    type: 'reclaim-license',
+    label: 'Reclaim / Downgrade License SKU',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Access → Licenses',
+    targetSourceKind: 'license-sku',
+    defaultTarget: 'Microsoft 365 E5 (SPE_E5)',
+    defaultParams: 'downgradeTo=SPE_E3, returnToPool=true',
+  },
+  {
+    type: 'run-powershell-script',
+    label: 'Execute PowerShell Connector Script',
+    group: 'Provisioning & Connectors',
+    engine: 'Provisioning Engine',
+    sourceModule: 'Configuration → PowerShell Connectors',
+    targetSourceKind: 'powershell-script',
+    defaultTarget: 'Legacy Payroll SQL Engine · Disable-Account.ps1',
+    defaultParams: 'vaultMasked=true, timeoutSec=90',
+  },
+  {
+    type: 'trigger-workflow',
+    label: 'Trigger Approval / Lifecycle Workflow',
+    group: 'Workflows & Governance',
+    engine: 'Workflow Engine',
+    sourceModule: 'Lifecycle → Workflows & Config Workflows',
+    targetSourceKind: 'workflow',
+    defaultTarget: 'WF-JML-03 · Department & Company Mover + SoD Gate',
+    defaultParams: 'escalateAfterHours=24, fallback=DeptHead',
+  },
+  {
+    type: 'launch-access-review',
+    label: 'Launch Ad-Hoc Access Review / Attestation',
+    group: 'Workflows & Governance',
+    engine: 'Workflow Engine',
+    sourceModule: 'Governance → Access Reviews',
+    targetSourceKind: 'reviewer-role',
+    defaultTarget: 'Entitlement Owner → SecOps Escalation',
+    defaultParams: 'slaDays=5, autoRevokeOnNoResponse=true',
+  },
+  {
+    type: 'reassign-ownership',
+    label: 'Transfer Asset / OU / NHI Ownership',
+    group: 'Workflows & Governance',
+    engine: 'Policy Engine',
+    sourceModule: 'Governance → AD OUs & Non-Human IDs',
+    targetSourceKind: 'owner-target',
+    defaultTarget: 'Skip-Level Manager / Department Head',
+    defaultParams: 'includeAdOus=true, includeNonHumanIds=true',
+  },
+  {
+    type: 'send-email-notification',
+    label: 'Send Branded Email (Master Template)',
+    group: 'Notifications & ITSM',
+    engine: 'Workflow Engine',
+    sourceModule: 'Configuration → Email & SMTP Relay',
+    targetSourceKind: 'email-recipient',
+    defaultTarget: 'Manager + IAM Operations',
+    defaultParams: 'template=MasterBranded, priority=High',
+  },
+  {
+    type: 'create-itsm-ticket',
+    label: 'Create ITSM Ticket / Webhook Alert',
+    group: 'Notifications & ITSM',
+    engine: 'Workflow Engine',
+    sourceModule: 'Configuration → Apps & Connectors (REST)',
+    targetSourceKind: 'itsm-channel',
+    defaultTarget: 'ServiceNow IAM Queue',
+    defaultParams: 'priority=P2, attachAuditSnapshot=true',
+  },
+];
+
+export function getOrchestratedActionMeta(
+  type: OrchestratedActionType
+): OrchestratedActionCatalogItem {
+  return (
+    ORCHESTRATED_ACTION_CATALOG.find((a) => a.type === type) ??
+    ORCHESTRATED_ACTION_CATALOG[0]
+  );
+}
+
 export interface LifecycleEventRule {
   id: string;
   code: string;
@@ -218,6 +394,7 @@ export interface LifecycleEventRule {
   conditionExpression: string;
   assignedEngine: 'JML Engine' | 'Policy Engine' | 'Workflow Engine' | 'Provisioning Engine';
   attributeMutations: EventAttributeMutation[];
+  orchestratedActions: StructuredOrchestratedAction[];
   actions: string[];
   enabled: boolean;
   dryRunOnly: boolean;
@@ -912,6 +1089,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
       'Hold birthright M365 license assignment until updated start date',
       'Notify hiring manager and IT Service Desk',
     ],
+    orchestratedActions: [
+      {
+        id: 'oa-1a',
+        actionType: 'enable-account',
+        engine: 'Provisioning Engine',
+        targetRef: 'Active Directory (corp.identra.net)',
+        parameters: 'scheduleAt=${hris.newStartDate}, holdLicense=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+      {
+        id: 'oa-1b',
+        actionType: 'send-email-notification',
+        engine: 'Workflow Engine',
+        targetRef: 'Hiring Manager + IT Service Desk',
+        parameters: 'template=JoinerRescheduled, includeNewDate=true',
+        onFailure: 'Continue & Log',
+      },
+    ],
     enabled: true,
     dryRunOnly: false,
     priority: 100,
@@ -954,6 +1149,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
       'Pre-stage 6-step Leaver execution packet in Provisioning Engine',
       'Escalate to Vendor Governance if unanswered within 48h',
     ],
+    orchestratedActions: [
+      {
+        id: 'oa-2a',
+        actionType: 'send-email-notification',
+        engine: 'Workflow Engine',
+        targetRef: 'Contractor Sponsor',
+        parameters: 'template=ContractorExpiry7d, escalateAfterHours=48',
+        onFailure: 'Continue & Log',
+      },
+      {
+        id: 'oa-2b',
+        actionType: 'trigger-workflow',
+        engine: 'Workflow Engine',
+        targetRef: 'WF-JML-04 · Standard & Future-Dated Leaver 6-Step Deprovisioning',
+        parameters: 'mode=PreStageSimulation, executeAt=ExitDate_2359',
+        onFailure: 'Halt & Raise Exception',
+      },
+    ],
     enabled: true,
     dryRunOnly: false,
     priority: 120,
@@ -993,6 +1206,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
       'Transfer owned AD OUs & Non-Human IDs to Department Head',
       'Flag orphaned direct reports for HRIS manager reassignment',
     ],
+    orchestratedActions: [
+      {
+        id: 'oa-3a',
+        actionType: 'reassign-ownership',
+        engine: 'Policy Engine',
+        targetRef: 'Skip-Level Manager / Department Head',
+        parameters: 'includeAdOus=true, includeNonHumanIds=true, rerouteApprovals=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+      {
+        id: 'oa-3b',
+        actionType: 'send-email-notification',
+        engine: 'Workflow Engine',
+        targetRef: 'Skip-Level Manager + HR Ops',
+        parameters: 'template=OwnershipTransferSummary, includeDirectReports=true',
+        onFailure: 'Continue & Log',
+      },
+    ],
     enabled: true,
     dryRunOnly: false,
     priority: 150,
@@ -1031,6 +1262,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
     actions: [
       'Trigger Mover SoD pre-check across retained + incoming roles',
       'Apply 7-day transition grace window before stripping legacy Finance entitlements',
+    ],
+    orchestratedActions: [
+      {
+        id: 'oa-4a',
+        actionType: 'trigger-workflow',
+        engine: 'Workflow Engine',
+        targetRef: 'WF-JML-03 · Department & Company Mover Recalculation + SoD Gate',
+        parameters: 'graceDays=7, enforceSodCheck=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+      {
+        id: 'oa-4b',
+        actionType: 'launch-access-review',
+        engine: 'Workflow Engine',
+        targetRef: 'Receiving Manager → Finance App Owner',
+        parameters: 'slaDays=7, scope=LegacyFinanceRoles',
+        onFailure: 'Continue & Log',
+      },
     ],
     enabled: true,
     dryRunOnly: false,
@@ -1075,6 +1324,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
       'Open urgent Governance Assurance & SoD exception ticket',
       'Trigger immediate Entitlement Owner attestation or auto-revoke after 24h',
     ],
+    orchestratedActions: [
+      {
+        id: 'oa-5a',
+        actionType: 'launch-access-review',
+        engine: 'Workflow Engine',
+        targetRef: 'Entitlement Owner → SecOps Escalation',
+        parameters: 'slaHours=24, autoRevokeOnNoResponse=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+      {
+        id: 'oa-5b',
+        actionType: 'revoke-entitlement',
+        engine: 'Provisioning Engine',
+        targetRef: 'SAP:FI_PAYMENT_APPROVER',
+        parameters: 'onlyIfUnreconciled=true, afterHours=24',
+        onFailure: 'Halt & Raise Exception',
+      },
+    ],
     enabled: true,
     dryRunOnly: false,
     priority: 190,
@@ -1112,6 +1379,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
     actions: [
       'Queue target system deletion task via GA-CTRL-07 connector workflow',
       'Notify Entitlement Owner 7 days before permanent removal',
+    ],
+    orchestratedActions: [
+      {
+        id: 'oa-6a',
+        actionType: 'send-email-notification',
+        engine: 'Workflow Engine',
+        targetRef: 'Entitlement Owner',
+        parameters: 'template=EmptyEntitlementNotice, graceDays=7',
+        onFailure: 'Continue & Log',
+      },
+      {
+        id: 'oa-6b',
+        actionType: 'create-itsm-ticket',
+        engine: 'Workflow Engine',
+        targetRef: 'Governance Assurance GA-CTRL-07 Deletion Queue',
+        parameters: 'targetDelete=true, skipProtected=true',
+        onFailure: 'Halt & Raise Exception',
+      },
     ],
     enabled: true,
     dryRunOnly: true,
@@ -1151,6 +1436,16 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
       'Execute Move-ADObject over LDAPS (636) to newly matched target OU',
       'Verify GPO inheritance & record OU reassignment in Identity Lifecycle Timeline',
     ],
+    orchestratedActions: [
+      {
+        id: 'oa-7a',
+        actionType: 'move-ad-ou',
+        engine: 'Provisioning Engine',
+        targetRef: 'Resolve via OU Assignment Policy',
+        parameters: 'respectManualOverride=true, protocol=LDAPS_636',
+        onFailure: 'Halt & Raise Exception',
+      },
+    ],
     enabled: true,
     dryRunOnly: false,
     priority: 140,
@@ -1188,6 +1483,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
     actions: [
       'Flag OU in AD Structural Governance & escalate to AD Technical Custodian',
       'Create mandatory OU ownership attestation task',
+    ],
+    orchestratedActions: [
+      {
+        id: 'oa-8a',
+        actionType: 'launch-access-review',
+        engine: 'Workflow Engine',
+        targetRef: 'AD Technical Custodian (David Kalu)',
+        parameters: 'reviewType=OuOwnershipAttestation, slaDays=5',
+        onFailure: 'Continue & Log',
+      },
+      {
+        id: 'oa-8b',
+        actionType: 'create-itsm-ticket',
+        engine: 'Workflow Engine',
+        targetRef: 'ServiceNow Directory Security Queue',
+        parameters: 'priority=P2, attachObjectGuid=true',
+        onFailure: 'Continue & Log',
+      },
     ],
     enabled: true,
     dryRunOnly: false,
@@ -1227,6 +1540,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
       'Downgrade reconciled SPE_E5 assignment to SPE_E3 via Entra Graph API',
       'Return seat to license pool (saves R370/mo per reclaimed user)',
     ],
+    orchestratedActions: [
+      {
+        id: 'oa-9a',
+        actionType: 'reclaim-license',
+        engine: 'Provisioning Engine',
+        targetRef: 'Microsoft 365 E5 (SPE_E5)',
+        parameters: 'downgradeTo=SPE_E3, onlyIfReconciled=true, savingsZar=370',
+        onFailure: 'Continue & Log',
+      },
+      {
+        id: 'oa-9b',
+        actionType: 'send-email-notification',
+        engine: 'Workflow Engine',
+        targetRef: 'Affected Identity + License Admin',
+        parameters: 'template=LicenseReclaimedNotice',
+        onFailure: 'Continue & Log',
+      },
+    ],
     enabled: true,
     dryRunOnly: false,
     priority: 95,
@@ -1264,6 +1595,24 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
     actions: [
       'Reduce API key / token TTL to 24h and notify SecOps',
       'Route mandatory custodian reassignment approval to Department Head',
+    ],
+    orchestratedActions: [
+      {
+        id: 'oa-10a',
+        actionType: 'reassign-ownership',
+        engine: 'Policy Engine',
+        targetRef: 'Department Head → SecOps Backup',
+        parameters: 'shortenSecretTtlHours=24, blockPrivilegeExpansion=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+      {
+        id: 'oa-10b',
+        actionType: 'run-powershell-script',
+        engine: 'Provisioning Engine',
+        targetRef: 'Legacy Payroll SQL Engine · Disable-Account.ps1',
+        parameters: 'onlyIfServiceAccount=true, vaultMasked=true',
+        onFailure: 'Continue & Log',
+      },
     ],
     enabled: true,
     dryRunOnly: false,
@@ -1323,7 +1672,15 @@ export function computeDynamicLeaverRuleChanges(
               .map((m) => `${m.targetObject}.${m.property} → ${m.value}`)
               .join(' · ')
           : r.actions[0] ?? 'Lifecycle rule action',
-      actionSummary: r.actions[0] ?? 'Execute configured event rule',
+      actionSummary:
+        r.orchestratedActions.length > 0
+          ? r.orchestratedActions
+              .map(
+                (oa) =>
+                  `${getOrchestratedActionMeta(oa.actionType).label} → ${oa.targetRef}`
+              )
+              .join(' · ')
+          : r.actions[0] ?? 'Execute configured event rule',
       dryRunOnly: r.dryRunOnly,
     }));
 }

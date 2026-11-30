@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
+  BookOpen,
   CheckCircle2,
   Clock,
   Filter,
@@ -17,7 +20,9 @@ import {
 import {
   AVAILABLE_IDENTITY_CONTEXTS,
   EVENT_OBJECT_PROPERTIES,
+  ORCHESTRATED_ACTION_CATALOG,
   SAMPLE_TARGET_ENTITLEMENTS,
+  getOrchestratedActionMeta,
   type EventActionCategory,
   type EventAttributeMutation,
   type EventJmlTieIn,
@@ -25,7 +30,9 @@ import {
   type EventTargetObject,
   type EventTriggerKind,
   type LifecycleEventRule,
+  type OrchestratedActionType,
   type ReconciliationFilterMode,
+  type StructuredOrchestratedAction,
 } from '@/data/lifecycleCenterData';
 import { Dialog, Switch } from '@/components/ui/Primitives';
 import { useDemoStore } from '@/store/useDemoStore';
@@ -86,6 +93,9 @@ export function EventsActionsStudio({
   const adOus = useDemoStore((s) => s.adOus);
   const licenseSkus = useDemoStore((s) => s.licenseSkus);
   const nonHumans = useDemoStore((s) => s.nonHumans);
+  const configuredConnectors = useDemoStore((s) => s.configuredConnectors);
+  const lifecycleWorkflows = useDemoStore((s) => s.lifecycleWorkflows);
+  const customWorkflows = useDemoStore((s) => s.customWorkflows);
 
   const addLifecycleEventRule = useDemoStore((s) => s.addLifecycleEventRule);
   const updateLifecycleEventRule = useDemoStore((s) => s.updateLifecycleEventRule);
@@ -94,12 +104,20 @@ export function EventsActionsStudio({
   const removeEventPropertyFilter = useDemoStore((s) => s.removeEventPropertyFilter);
   const addEventAttributeMutation = useDemoStore((s) => s.addEventAttributeMutation);
   const removeEventAttributeMutation = useDemoStore((s) => s.removeEventAttributeMutation);
-  const addEventRuleAction = useDemoStore((s) => s.addEventRuleAction);
-  const removeEventRuleAction = useDemoStore((s) => s.removeEventRuleAction);
+  const addStructuredOrchestratedAction = useDemoStore(
+    (s) => s.addStructuredOrchestratedAction
+  );
+  const removeStructuredOrchestratedAction = useDemoStore(
+    (s) => s.removeStructuredOrchestratedAction
+  );
+  const moveStructuredOrchestratedAction = useDemoStore(
+    (s) => s.moveStructuredOrchestratedAction
+  );
 
   const [categoryFilter, setCategoryFilter] = useState<'All' | EventActionCategory>('All');
   const [triggerFilter, setTriggerFilter] = useState<'All' | EventTriggerKind>('All');
   const [simulatedRuleId, setSimulatedRuleId] = useState<string | null>(null);
+  const [showActionCatalog, setShowActionCatalog] = useState(false);
 
   // Per-rule inline drafts
   const [pfProp, setPfProp] = useState<Record<string, string>>({});
@@ -113,7 +131,13 @@ export function EventsActionsStudio({
   const [mutOp, setMutOp] = useState<Record<string, EventAttributeMutation['operation']>>({});
   const [mutVal, setMutVal] = useState<Record<string, string>>({});
 
-  const [actDraft, setActDraft] = useState<Record<string, string>>({});
+  // Typed Orchestrated Action inline picker state per rule
+  const [oaType, setOaType] = useState<Record<string, OrchestratedActionType>>({});
+  const [oaTarget, setOaTarget] = useState<Record<string, string>>({});
+  const [oaParams, setOaParams] = useState<Record<string, string>>({});
+  const [oaFail, setOaFail] = useState<
+    Record<string, StructuredOrchestratedAction['onFailure']>
+  >({});
 
   // Create New Event/Action Dialog State
   const [createOpen, setCreateOpen] = useState(false);
@@ -142,9 +166,10 @@ export function EventsActionsStudio({
   const [draftMutOp, setDraftMutOp] =
     useState<EventAttributeMutation['operation']>('Set Value');
   const [draftMutVal, setDraftMutVal] = useState('85');
-  const [draftAction, setDraftAction] = useState(
-    'Trigger governance notification & update target system attributes'
-  );
+  const [draftOaType, setDraftOaType] =
+    useState<OrchestratedActionType>('revoke-entitlement');
+  const [draftOaTarget, setDraftOaTarget] = useState('SAP:FI_PAYMENT_APPROVER');
+  const [draftOaParams, setDraftOaParams] = useState('graceDays=0, auditReason=EventRule');
   const [draftDryRun, setDraftDryRun] = useState(false);
 
   const allEntitlementChoices = useMemo(() => {
@@ -152,6 +177,76 @@ export function EventsActionsStudio({
     entitlements.forEach((e) => set.add(e.name));
     return Array.from(set);
   }, [entitlements]);
+
+  const targetOptionsForAction = (actionType: OrchestratedActionType): string[] => {
+    const meta = getOrchestratedActionMeta(actionType);
+    switch (meta.targetSourceKind) {
+      case 'entitlement':
+        return allEntitlementChoices;
+      case 'connector':
+        return [
+          'All Connected Systems',
+          ...configuredConnectors.map((c) => c.name),
+        ];
+      case 'ad-ou':
+        return [
+          'Resolve via OU Assignment Policy',
+          ...adOus.map((ou) => `${ou.name} (${ou.distinguishedName})`),
+        ];
+      case 'license-sku':
+        return licenseSkus.map((s) => s.name);
+      case 'powershell-script': {
+        const psConnectors = configuredConnectors.filter(
+          (c) => c.connectorType === 'powershell'
+        );
+        const list: string[] = [];
+        psConnectors.forEach((c) => {
+          [
+            'New-Account.ps1',
+            'Set-Account.ps1',
+            'Disable-Account.ps1',
+            'Manage-Entitlement.ps1',
+          ].forEach((sc) => list.push(`${c.name} · ${sc}`));
+        });
+        return list.length > 0
+          ? list
+          : ['Legacy Payroll SQL Engine · Disable-Account.ps1'];
+      }
+      case 'workflow':
+        return [
+          ...lifecycleWorkflows.map((w) => `${w.code} · ${w.name}`),
+          ...customWorkflows.map((w) => `${w.code} · ${w.name}`),
+        ];
+      case 'reviewer-role':
+        return [
+          'Entitlement Owner → SecOps Escalation',
+          'Direct Manager → Department Head',
+          'Application Owner',
+          'AD Technical Custodian (David Kalu)',
+        ];
+      case 'owner-target':
+        return [
+          'Skip-Level Manager / Department Head',
+          'IAM Operations Queue',
+          'SecOps Custodian Pool',
+        ];
+      case 'email-recipient':
+        return [
+          'Manager + IAM Operations',
+          'Hiring Manager + IT Service Desk',
+          'Contractor Sponsor',
+          'Entitlement Owner',
+          'Affected Identity + Manager',
+        ];
+      case 'itsm-channel':
+        return [
+          'ServiceNow IAM Queue',
+          'Governance Assurance GA-CTRL-07 Deletion Queue',
+          'Jira Service Management (SecOps)',
+          'Microsoft Teams SecOps Webhook',
+        ];
+    }
+  };
 
   const propertiesForObject = (targetObj: EventTargetObject): string[] => {
     const base = EVENT_OBJECT_PROPERTIES[targetObj] ?? [];
@@ -238,7 +333,19 @@ export function EventsActionsStudio({
             },
           ]
         : [],
-      actions: [draftAction.trim() || 'Execute configured governance action'],
+      orchestratedActions: [
+        {
+          id: `oa-${Date.now()}`,
+          actionType: draftOaType,
+          engine: getOrchestratedActionMeta(draftOaType).engine,
+          targetRef: draftOaTarget,
+          parameters: draftOaParams.trim() || getOrchestratedActionMeta(draftOaType).defaultParams,
+          onFailure: 'Halt & Raise Exception',
+        },
+      ],
+      actions: [
+        `${getOrchestratedActionMeta(draftOaType).label} → ${draftOaTarget}`,
+      ],
       enabled: true,
       dryRunOnly: draftDryRun,
       priority: 100 + rules.length * 10,
@@ -354,7 +461,21 @@ export function EventsActionsStudio({
           </p>
         </div>
 
-        <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowActionCatalog((v) => !v)}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-[#0EA5E9] hover:text-[#0284C7]"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            <span>
+              {showActionCatalog
+                ? 'Hide Action Catalog'
+                : `Action Catalog (${ORCHESTRATED_ACTION_CATALOG.length})`}
+            </span>
+          </button>
+
+          <Dialog.Root open={createOpen} onOpenChange={setCreateOpen}>
           <Dialog.Trigger asChild>
             <button
               type="button"
@@ -705,30 +826,73 @@ export function EventsActionsStudio({
                   </div>
                 </div>
 
-                {/* 6. Orchestrated Action & Dry-Run */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                  <div className="sm:col-span-9">
-                    <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                      Additional Automated Action
+                {/* 6. Typed Orchestrated Action & Dry-Run */}
+                <div className="space-y-2.5 rounded-xl border border-sky-200/80 bg-sky-50/30 p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-bold text-[#0284C7] uppercase">
+                      Orchestrated Action (Bound to Platform Capability)
+                    </span>
+                    <label className="flex items-center gap-1.5 font-mono text-[10px] font-semibold text-slate-600">
+                      <span>Dry-Run Only</span>
+                      <Switch.Root
+                        checked={draftDryRun}
+                        onCheckedChange={setDraftDryRun}
+                        className="relative h-5 w-9 cursor-pointer rounded-full bg-slate-200 transition-colors data-[state=checked]:bg-amber-500"
+                      >
+                        <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
+                      </Switch.Root>
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
+                      <label className="block font-mono text-[9px] text-slate-500 uppercase">
+                        Action Type ({getOrchestratedActionMeta(draftOaType).engine})
+                      </label>
+                      <select
+                        value={draftOaType}
+                        onChange={(e) => {
+                          const next = e.target.value as OrchestratedActionType;
+                          setDraftOaType(next);
+                          const opts = targetOptionsForAction(next);
+                          setDraftOaTarget(opts[0] ?? getOrchestratedActionMeta(next).defaultTarget);
+                          setDraftOaParams(getOrchestratedActionMeta(next).defaultParams);
+                        }}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      >
+                        {ORCHESTRATED_ACTION_CATALOG.map((item) => (
+                          <option key={item.type} value={item.type}>
+                            [{item.group.split(' ')[0]}] {item.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-mono text-[9px] text-slate-500 uppercase">
+                        Target ({getOrchestratedActionMeta(draftOaType).sourceModule})
+                      </label>
+                      <select
+                        value={draftOaTarget}
+                        onChange={(e) => setDraftOaTarget(e.target.value)}
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
+                      >
+                        {targetOptionsForAction(draftOaType).map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-mono text-[9px] text-slate-500 uppercase">
+                      Action Parameters (key=value)
                     </label>
                     <input
                       type="text"
-                      value={draftAction}
-                      onChange={(e) => setDraftAction(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs"
+                      value={draftOaParams}
+                      onChange={(e) => setDraftOaParams(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px]"
                     />
-                  </div>
-                  <div className="flex items-end justify-between rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 sm:col-span-3">
-                    <span className="font-mono text-[10px] font-semibold text-slate-600">
-                      Dry-Run
-                    </span>
-                    <Switch.Root
-                      checked={draftDryRun}
-                      onCheckedChange={setDraftDryRun}
-                      className="relative h-5 w-9 cursor-pointer rounded-full bg-slate-200 transition-colors data-[state=checked]:bg-amber-500"
-                    >
-                      <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
-                    </Switch.Root>
                   </div>
                 </div>
               </div>
@@ -755,7 +919,45 @@ export function EventsActionsStudio({
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
+        </div>
       </div>
+
+      {/* Collapsible Built-In Orchestrated Action Catalog Reference */}
+      {showActionCatalog && (
+        <div className="rounded-2xl border border-sky-200/80 bg-sky-50/30 p-4">
+          <div className="flex items-center justify-between border-b border-sky-200/60 pb-2.5">
+            <div>
+              <div className="font-heading text-xs font-bold text-[#0F172A]">
+                IDENTRA Executable Action Catalog ({ORCHESTRATED_ACTION_CATALOG.length} Typed Capabilities)
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Every orchestrated action binds directly to a real IDENTRA engine and module (Connectors, AD OUs, License SKUs, Workflows, PowerShell scripts, or Email Templates)—never free-text guesses.
+              </p>
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {ORCHESTRATED_ACTION_CATALOG.map((item) => (
+              <div
+                key={item.type}
+                className="rounded-xl border border-slate-200 bg-white p-3 text-xs"
+              >
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="font-bold text-[#0F172A]">{item.label}</span>
+                  <span className="shrink-0 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0284C7]">
+                    {item.engine}
+                  </span>
+                </div>
+                <div className="mt-1 font-mono text-[10px] text-slate-500">
+                  Lives in: {item.sourceModule}
+                </div>
+                <div className="mt-1 truncate font-mono text-[9px] text-slate-400">
+                  Params: {item.defaultParams}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Category & Trigger Type Filter Strips */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -956,7 +1158,7 @@ export function EventsActionsStudio({
                     </div>
                     <div className="font-mono text-[10px] text-emerald-800">
                       {simPreview.reconcileNote} · Will apply {rule.attributeMutations.length}{' '}
-                      property mutation(s) &amp; {rule.actions.length} action(s) via {rule.assignedEngine}.
+                      property mutation(s) &amp; {rule.orchestratedActions.length} orchestrated action(s) via {rule.assignedEngine}.
                     </div>
                   </div>
                   <Sparkles className="h-4 w-4 text-emerald-600" />
@@ -1281,57 +1483,171 @@ export function EventsActionsStudio({
                     </div>
                   </div>
 
-                  {/* Orchestrated Actions */}
+                  {/* Typed Orchestrated Actions (Live-Bound to Platform Capabilities) */}
                   <div className="border-t border-slate-200/80 pt-2.5">
-                    <div className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-slate-500 uppercase">
+                    <div className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-[#0284C7] uppercase">
                       <GitBranch className="h-3 w-3 text-[#0EA5E9]" />
-                      <span>Orchestrated Actions ({rule.actions.length})</span>
+                      <span>
+                        Orchestrated Actions ({rule.orchestratedActions.length}) — Typed &amp; Live-Bound
+                      </span>
                     </div>
-                    <div className="mt-1.5 space-y-1">
-                      {rule.actions.map((a, idx) => (
-                        <div
-                          key={`${rule.id}-act-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
-                        >
-                          <span className="text-slate-700">
-                            <strong className="mr-1 font-mono text-[10px] text-[#0284C7]">
-                              {idx + 1}.
-                            </strong>
-                            {a}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeEventRuleAction(rule.id, idx)}
-                            className="cursor-pointer text-slate-400 hover:text-rose-600"
+                    <div className="mt-1.5 space-y-1.5">
+                      {rule.orchestratedActions.map((oa, idx) => {
+                        const meta = getOrchestratedActionMeta(oa.actionType);
+                        return (
+                          <div
+                            key={oa.id}
+                            className="rounded-lg border border-sky-200/70 bg-white px-2.5 py-2 text-[11px]"
                           >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ))}
-                      <div className="flex gap-1.5 pt-1">
-                        <input
-                          type="text"
-                          value={actDraft[rule.id] ?? ''}
-                          onChange={(e) =>
-                            setActDraft((p) => ({ ...p, [rule.id]: e.target.value }))
-                          }
-                          placeholder="Add automated action..."
-                          className="flex-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px]"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const txt = (actDraft[rule.id] ?? '').trim();
-                            if (!txt) return;
-                            addEventRuleAction(rule.id, txt);
-                            setActDraft((p) => ({ ...p, [rule.id]: '' }));
-                          }}
-                          className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#0EA5E9]"
-                        >
-                          <Plus className="h-3 w-3" />
-                          <span>Add</span>
-                        </button>
-                      </div>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono text-[10px] font-bold text-[#0284C7]">
+                                    {idx + 1}.
+                                  </span>
+                                  <span className="font-bold text-[#0F172A]">{meta.label}</span>
+                                  <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0284C7]">
+                                    {oa.engine}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 font-mono text-[10px] text-slate-600">
+                                  Target: <strong className="text-[#0F172A]">{oa.targetRef}</strong>
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[9px] text-slate-400">
+                                  <span>Params: {oa.parameters}</span>
+                                  <span>·</span>
+                                  <span>On Error: {oa.onFailure}</span>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-0.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() =>
+                                    moveStructuredOrchestratedAction(rule.id, oa.id, 'up')
+                                  }
+                                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                                >
+                                  <ArrowUp className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === rule.orchestratedActions.length - 1}
+                                  onClick={() =>
+                                    moveStructuredOrchestratedAction(rule.id, oa.id, 'down')
+                                  }
+                                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30"
+                                >
+                                  <ArrowDown className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    removeStructuredOrchestratedAction(rule.id, oa.id)
+                                  }
+                                  className="cursor-pointer rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {/* Structured Add Orchestrated Action Picker */}
+                      {(() => {
+                        const selType = oaType[rule.id] ?? 'revoke-entitlement';
+                        const selMeta = getOrchestratedActionMeta(selType);
+                        const targets = targetOptionsForAction(selType);
+                        const selTarget = oaTarget[rule.id] ?? targets[0] ?? selMeta.defaultTarget;
+                        const selParams = oaParams[rule.id] ?? selMeta.defaultParams;
+                        const selFail = oaFail[rule.id] ?? 'Halt & Raise Exception';
+                        return (
+                          <div className="space-y-1.5 rounded-lg border border-slate-200 bg-white p-2">
+                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                              <select
+                                value={selType}
+                                onChange={(e) => {
+                                  const next = e.target.value as OrchestratedActionType;
+                                  const nextOpts = targetOptionsForAction(next);
+                                  setOaType((p) => ({ ...p, [rule.id]: next }));
+                                  setOaTarget((p) => ({
+                                    ...p,
+                                    [rule.id]:
+                                      nextOpts[0] ?? getOrchestratedActionMeta(next).defaultTarget,
+                                  }));
+                                  setOaParams((p) => ({
+                                    ...p,
+                                    [rule.id]: getOrchestratedActionMeta(next).defaultParams,
+                                  }));
+                                }}
+                                className="rounded border border-slate-200 bg-[#F8FAFC] px-2 py-1 text-[10px] font-semibold text-[#0F172A]"
+                              >
+                                {ORCHESTRATED_ACTION_CATALOG.map((item) => (
+                                  <option key={item.type} value={item.type}>
+                                    {item.label}
+                                  </option>
+                                ))}
+                              </select>
+                              <select
+                                value={selTarget}
+                                onChange={(e) =>
+                                  setOaTarget((p) => ({ ...p, [rule.id]: e.target.value }))
+                                }
+                                className="rounded border border-slate-200 bg-[#F8FAFC] px-2 py-1 font-mono text-[10px] text-slate-700"
+                              >
+                                {targets.map((t) => (
+                                  <option key={t} value={t}>
+                                    {t}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              <input
+                                type="text"
+                                value={selParams}
+                                onChange={(e) =>
+                                  setOaParams((p) => ({ ...p, [rule.id]: e.target.value }))
+                                }
+                                placeholder="key=value parameters"
+                                className="min-w-[140px] flex-1 rounded border border-slate-200 bg-[#F8FAFC] px-2 py-1 font-mono text-[10px]"
+                              />
+                              <select
+                                value={selFail}
+                                onChange={(e) =>
+                                  setOaFail((p) => ({
+                                    ...p,
+                                    [rule.id]: e.target
+                                      .value as StructuredOrchestratedAction['onFailure'],
+                                  }))
+                                }
+                                className="rounded border border-slate-200 bg-[#F8FAFC] px-1.5 py-1 font-mono text-[9px] text-slate-600"
+                              >
+                                <option value="Halt & Raise Exception">On Error: Halt</option>
+                                <option value="Continue & Log">On Error: Continue</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  addStructuredOrchestratedAction(rule.id, {
+                                    actionType: selType,
+                                    engine: selMeta.engine,
+                                    targetRef: selTarget,
+                                    parameters: selParams.trim() || selMeta.defaultParams,
+                                    onFailure: selFail,
+                                  });
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#0F172A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#0EA5E9]"
+                              >
+                                <Plus className="h-3 w-3" />
+                                <span>Bind Action</span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 </div>
