@@ -12,6 +12,7 @@ import {
   Sparkles,
   UserMinus,
   UserPlus,
+  Zap,
 } from 'lucide-react';
 import { Tabs } from '@/components/ui/Primitives';
 import {
@@ -35,6 +36,7 @@ export function LifecycleManagementCenterView() {
   const leaverScenarios = useDemoStore((s) => s.leaverScenarios);
   const lifecycleWorkflows = useDemoStore((s) => s.lifecycleWorkflows);
   const lifecycleExceptions = useDemoStore((s) => s.lifecycleExceptions);
+  const lifecycleEventRules = useDemoStore((s) => s.lifecycleEventRules);
   const birthrights = useDemoStore((s) => s.birthrights);
   const runPocScenario = useDemoStore((s) => s.runPocScenario);
 
@@ -287,6 +289,74 @@ export function LifecycleManagementCenterView() {
                 <div className="mt-1 font-mono text-[10px] text-slate-400">{card.sub}</div>
               </button>
             ))}
+          </div>
+
+          {/* Holistic Configured Events & Actions Tie-In Matrix */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+              <div>
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-sky-50 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#0284C7] uppercase">
+                  <Zap className="h-3 w-3" />
+                  <span>Holistic Event &amp; Action Tie-In Map</span>
+                </div>
+                <h2 className="mt-1 font-heading text-sm font-bold text-[#0F172A]">
+                  All Configured Events, Property Mutations &amp; JML Integrations ({lifecycleEventRules.length})
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Every event or action created here or in Platform Configuration automatically ties into Joiner, Mover, Leaver calculated changes and governance controls.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openConfigSection('events')}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0EA5E9]"
+              >
+                <Zap className="h-3.5 w-3.5" />
+                <span>Manage &amp; Create Events / Actions</span>
+              </button>
+            </div>
+
+            <div className="mt-3.5 grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+              {lifecycleEventRules.map((rule) => (
+                <button
+                  key={rule.id}
+                  type="button"
+                  onClick={() => openConfigSection('events')}
+                  className={cn(
+                    'flex cursor-pointer flex-col justify-between rounded-xl border p-3.5 text-left transition-all hover:border-[#0EA5E9]',
+                    rule.enabled
+                      ? 'border-slate-200 bg-[#FBFDFF]'
+                      : 'border-slate-100 bg-slate-50 opacity-60'
+                  )}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                        {rule.eventCategory}
+                      </span>
+                      <span className="rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0284C7]">
+                        On {rule.triggerKind}
+                      </span>
+                      {rule.jmlTieIn !== 'None' && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-mono text-[9px] font-bold text-emerald-700">
+                          → {rule.jmlTieIn}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1.5 text-xs font-bold text-[#0F172A]">{rule.name}</div>
+                    <div className="mt-1 font-mono text-[10px] text-slate-500">
+                      Target: {rule.targetObject} · {rule.propertyFilters.length} filter(s) ·{' '}
+                      {rule.attributeMutations.length} mutation(s)
+                    </div>
+                  </div>
+                  {rule.entitlementScope?.enabled && (
+                    <div className="mt-2 truncate rounded bg-indigo-50 px-2 py-0.5 font-mono text-[9px] font-semibold text-indigo-700">
+                      Entitlement: {rule.entitlementScope.entitlementName} ({rule.entitlementScope.reconciliationMode})
+                    </div>
+                  )}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Predicted Future Leavers & Calculated Impact */}

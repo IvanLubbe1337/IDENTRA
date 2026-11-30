@@ -15,6 +15,7 @@ import {
   Server,
   ShieldCheck,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import {
   INITIAL_PLATFORM_CONFIG,
@@ -30,11 +31,13 @@ import { Switch, Tabs } from '@/components/ui/Primitives';
 import { ConfigurationConnectorsTab } from '@/demo/views/ConfigurationConnectorsTab';
 import { ConfigurationSchemaTab } from '@/demo/views/ConfigurationSchemaTab';
 import { ConfigurationWorkflowsTab } from '@/demo/views/ConfigurationWorkflowsTab';
+import { EventsActionsStudio } from '@/demo/views/EventsActionsStudio';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
 type ConfigTabId =
   | 'apps-connectors'
+  | 'events-actions'
   | 'objects-schema'
   | 'custom-workflows'
   | 'email-smtp'
@@ -64,6 +67,7 @@ export function ConfigurationView() {
   const schemaObjects = useDemoStore((s) => s.schemaObjects);
   const customWorkflows = useDemoStore((s) => s.customWorkflows);
   const configuredConnectors = useDemoStore((s) => s.configuredConnectors);
+  const lifecycleEventRules = useDemoStore((s) => s.lifecycleEventRules);
   const updateSmtpConfig = useDemoStore((s) => s.updateSmtpConfig);
   const testSmtpConnection = useDemoStore((s) => s.testSmtpConnection);
   const updateMasterEmailTemplate = useDemoStore((s) => s.updateMasterEmailTemplate);
@@ -152,6 +156,12 @@ export function ConfigurationView() {
               badge: configuredConnectors.length,
             },
             {
+              id: 'events-actions' as const,
+              label: 'Events & Actions',
+              icon: Zap,
+              badge: lifecycleEventRules.length,
+            },
+            {
               id: 'objects-schema' as const,
               label: 'Objects & Schema',
               icon: Database,
@@ -196,6 +206,11 @@ export function ConfigurationView() {
         {/* TAB 0: SYSTEM & APP ONBOARDING / CONNECTORS (POWERSHELL, LDAP, ENTRA, EXCHANGE, API, SCIM) */}
         <Tabs.Content value="apps-connectors" className="focus:outline-none">
           <ConfigurationConnectorsTab />
+        </Tabs.Content>
+
+        {/* TAB 0.5: OBJECT-AWARE EVENTS, FILTERS, RECONCILIATION & ATTRIBUTE MUTATIONS */}
+        <Tabs.Content value="events-actions" className="focus:outline-none">
+          <EventsActionsStudio />
         </Tabs.Content>
 
         {/* TAB 0A: DATA OBJECTS, PROPERTIES, TYPES & SENSITIVE FIELD MASKING */}

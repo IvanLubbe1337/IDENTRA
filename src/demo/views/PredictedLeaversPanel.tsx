@@ -13,11 +13,13 @@ import {
   UserMinus,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   DemoPredictedLeaver,
   PredictedChangeCategory,
 } from '@/data/demoSampleData';
+import { computeDynamicLeaverRuleChanges } from '@/data/lifecycleCenterData';
 import { Dialog } from '@/components/ui/Primitives';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
@@ -39,6 +41,7 @@ function categoryBadgeClass(cat: PredictedChangeCategory): string {
 
 export function PredictedLeaversPanel() {
   const predictedLeavers = useDemoStore((s) => s.predictedLeavers);
+  const lifecycleEventRules = useDemoStore((s) => s.lifecycleEventRules);
   const searchQuery = useDemoStore((s) => s.searchQuery);
   const currency = useDemoStore((s) => s.platformConfig.governance.currencySymbol);
   const stagePredictedLeaverInSimulation = useDemoStore(
@@ -72,6 +75,11 @@ export function PredictedLeaversPanel() {
 
   const summary = useMemo(() => {
     const allChanges = activeUpcoming.flatMap((l) => l.calculatedChanges);
+    const dynamicRuleChangesCount = activeUpcoming.reduce(
+      (sum, l) =>
+        sum + computeDynamicLeaverRuleChanges(lifecycleEventRules, l).length,
+      0
+    );
     const accountDisables = allChanges.filter((c) => c.category === 'Account Disable').length;
     const roleRevokes = allChanges.filter((c) => c.category === 'Role / Entitlement Revoke').length;
     const licenseReclaims = allChanges.filter((c) => c.category === 'License Reclaim');
@@ -84,14 +92,14 @@ export function PredictedLeaversPanel() {
     return {
       upcomingCount: activeUpcoming.length,
       within14Days: activeUpcoming.filter((l) => l.daysUntilExit <= 14).length,
-      totalChanges: allChanges.length,
+      totalChanges: allChanges.length + dynamicRuleChangesCount,
       accountDisables,
       roleRevokes,
       licenseReclaimCount: licenseReclaims.length,
       handoffs,
       monthlySavings,
     };
-  }, [activeUpcoming]);
+  }, [activeUpcoming, lifecycleEventRules]);
 
   const inspected: DemoPredictedLeaver | null =
     predictedLeavers.find((l) => l.id === inspectId) ?? null;
@@ -233,6 +241,10 @@ export function PredictedLeaversPanel() {
                 const handoffCount = leaver.calculatedChanges.filter(
                   (c) => c.category === 'Ownership Handoff'
                 ).length;
+                const dynamicRules = computeDynamicLeaverRuleChanges(
+                  lifecycleEventRules,
+                  leaver
+                );
                 const savings = leaver.calculatedChanges.reduce(
                   (sum, c) => sum + (c.monthlySavingsZar ?? 0),
                   0
@@ -291,7 +303,7 @@ export function PredictedLeaversPanel() {
                     <td className="px-4 py-3.5">
                       <div className="flex flex-wrap items-center gap-1">
                         <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#0F172A]">
-                          {leaver.calculatedChanges.length} total:
+                          {leaver.calculatedChanges.length + dynamicRules.length} total:
                         </span>
                         {acctCount > 0 && (
                           <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-rose-700">
@@ -311,6 +323,11 @@ export function PredictedLeaversPanel() {
                         {handoffCount > 0 && (
                           <span className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-indigo-700">
                             {handoffCount} Handoff
+                          </span>
+                        )}
+                        {dynamicRules.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5 rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#0284C7]">
+                            <Zap className="h-2.5 w-2.5" />+{dynamicRules.length} Event Rules
                           </span>
                         )}
                       </div>
@@ -512,6 +529,56 @@ export function PredictedLeaversPanel() {
                         </div>
                       </div>
                     ))}
+
+                    {/* Dynamic Event & Action Rules tied into Leaver / All JML */}
+                    {(() => {
+                      const dynList = computeDynamicLeaverRuleChanges(
+                        lifecycleEventRules,
+                        inspected
+                      );
+                      if (dynList.length === 0) return null;
+                      return (
+                        <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
+                          <div className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider text-[#0284C7] uppercase">
+                            <Zap className="h-3.5 w-3.5" />
+                            <span>
+                              Configured JML Event &amp; Action Rules Included ({dynList.length})
+                            </span>
+                          </div>
+                          {dynList.map((dr) => (
+                            <div
+                              key={dr.id}
+                              className="rounded-xl border border-sky-200/80 bg-sky-50/30 p-3.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                                    {dr.ruleCode}
+                                  </span>
+                                  <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[9px] font-bold text-[#0284C7] ring-1 ring-sky-200">
+                                    {dr.category} · On {dr.triggerKind}
+                                  </span>
+                                  <span className="font-semibold text-[#0F172A]">
+                                    {dr.ruleName}
+                                  </span>
+                                </div>
+                                {dr.dryRunOnly && (
+                                  <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-800">
+                                    Dry-Run Only
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1.5 font-mono text-[11px] text-emerald-800">
+                                Mutation: {dr.mutationSummary}
+                              </div>
+                              <div className="mt-0.5 text-[11px] text-slate-600">
+                                Action: {dr.actionSummary}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

@@ -18,10 +18,10 @@ import {
 import type {
   LeaverExecutionStep,
   LeaverScenarioPolicy,
-  LifecycleEventRule,
   RecalculationMode,
 } from '@/data/lifecycleCenterData';
 import { Dialog, Switch } from '@/components/ui/Primitives';
+import { EventsActionsStudio } from '@/demo/views/EventsActionsStudio';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
@@ -75,13 +75,6 @@ export function LifecycleConfigTab({
   const moveLeaverStep = useDemoStore((s) => s.moveLeaverStep);
   const removeLeaverStep = useDemoStore((s) => s.removeLeaverStep);
 
-  // Event-Action Rule mutations
-  const addLifecycleEventRule = useDemoStore((s) => s.addLifecycleEventRule);
-  const updateLifecycleEventRule = useDemoStore((s) => s.updateLifecycleEventRule);
-  const deleteLifecycleEventRule = useDemoStore((s) => s.deleteLifecycleEventRule);
-  const addEventRuleAction = useDemoStore((s) => s.addEventRuleAction);
-  const removeEventRuleAction = useDemoStore((s) => s.removeEventRuleAction);
-
   // Policy mutations
   const resolveLifecyclePolicyConflict = useDemoStore((s) => s.resolveLifecyclePolicyConflict);
   const restoreLifecyclePolicyVersion = useDemoStore((s) => s.restoreLifecyclePolicyVersion);
@@ -133,19 +126,6 @@ export function LifecycleConfigTab({
   const [newStepDesc, setNewStepDesc] = useState('');
   const [newStepEngine, setNewStepEngine] =
     useState<LeaverExecutionStep['engine']>('Provisioning Engine');
-
-  // New Event-Action Rule Dialog & Inline Add Action
-  const [newEventOpen, setNewEventOpen] = useState(false);
-  const [evName, setEvName] = useState('');
-  const [evCat, setEvCat] = useState<LifecycleEventRule['eventCategory']>('Mover');
-  const [evTrigger, setEvTrigger] = useState('HRIS.LeaveOfAbsence.Started');
-  const [evCond, setEvCond] = useState('identity.leaveDurationDays >= 30');
-  const [evEngine, setEvEngine] =
-    useState<LifecycleEventRule['assignedEngine']>('Policy Engine');
-  const [evAction1, setEvAction1] = useState(
-    'Suspend privileged roles & pause active access certifications'
-  );
-  const [eventActionDrafts, setEventActionDrafts] = useState<Record<string, string>>({});
 
   const selectedLeaver =
     leaverScenarios.find((l) => l.id === selectedLeaverId) ?? leaverScenarios[0];
@@ -254,24 +234,6 @@ export function LifecycleConfigTab({
     });
     setNewStepTitle('');
     setNewStepDesc('');
-  };
-
-  const handleCreateEventRule = () => {
-    if (!evName.trim() || !evTrigger.trim()) return;
-    addLifecycleEventRule({
-      code: `EVT-JML-0${lifecycleEventRules.length + 1}`,
-      name: evName.trim(),
-      eventCategory: evCat,
-      triggerEvent: evTrigger.trim(),
-      conditionExpression: evCond.trim() || 'true',
-      assignedEngine: evEngine,
-      actions: [evAction1.trim() || 'Notify IAM Operations & log audit event'],
-      enabled: true,
-      dryRunOnly: false,
-      priority: 100 + lifecycleEventRules.length * 10,
-    });
-    setEvName('');
-    setNewEventOpen(false);
   };
 
   return (
@@ -523,134 +485,6 @@ export function LifecycleConfigTab({
                     className="cursor-pointer rounded-xl bg-[#0EA5E9] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50"
                   >
                     Create Scenario
-                  </button>
-                </div>
-              </Dialog.Content>
-            </Dialog.Portal>
-          </Dialog.Root>
-        )}
-
-        {subtab === 'events' && (
-          <Dialog.Root open={newEventOpen} onOpenChange={setNewEventOpen}>
-            <Dialog.Trigger asChild>
-              <button
-                type="button"
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0EA5E9] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0284C7]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New Event-Action Rule</span>
-              </button>
-            </Dialog.Trigger>
-            <Dialog.Portal>
-              <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs" />
-              <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[94vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                  <Dialog.Title className="font-display text-base font-extrabold text-[#0F172A]">
-                    Create Custom JML Event → Action Rule
-                  </Dialog.Title>
-                  <Dialog.Close asChild>
-                    <button type="button" className="cursor-pointer rounded p-1 text-slate-400 hover:bg-slate-100">
-                      <X className="h-4 w-4" />
-                    </button>
-                  </Dialog.Close>
-                </div>
-                <div className="mt-4 space-y-3 text-xs">
-                  <div>
-                    <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                      Rule Name
-                    </label>
-                    <input
-                      type="text"
-                      value={evName}
-                      onChange={(e) => setEvName(e.target.value)}
-                      placeholder="e.g. Extended Leave of Absence Privilege Freeze"
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                        Lifecycle Category
-                      </label>
-                      <select
-                        value={evCat}
-                        onChange={(e) =>
-                          setEvCat(e.target.value as LifecycleEventRule['eventCategory'])
-                        }
-                        className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs"
-                      >
-                        <option value="Joiner">Joiner</option>
-                        <option value="Mover">Mover</option>
-                        <option value="Leaver">Leaver</option>
-                        <option value="Rehire">Rehire</option>
-                        <option value="Exception">Exception</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                        Assigned Engine
-                      </label>
-                      <select
-                        value={evEngine}
-                        onChange={(e) =>
-                          setEvEngine(e.target.value as LifecycleEventRule['assignedEngine'])
-                        }
-                        className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs"
-                      >
-                        <option value="JML Engine">JML Engine</option>
-                        <option value="Policy Engine">Policy Engine</option>
-                        <option value="Workflow Engine">Workflow Engine</option>
-                        <option value="Provisioning Engine">Provisioning Engine</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                      Trigger Event Key
-                    </label>
-                    <input
-                      type="text"
-                      value={evTrigger}
-                      onChange={(e) => setEvTrigger(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                      Condition Expression
-                    </label>
-                    <input
-                      type="text"
-                      value={evCond}
-                      onChange={(e) => setEvCond(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 font-mono text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
-                      Initial Automated Action
-                    </label>
-                    <input
-                      type="text"
-                      value={evAction1}
-                      onChange={(e) => setEvAction1(e.target.value)}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs"
-                    />
-                  </div>
-                </div>
-                <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-3">
-                  <Dialog.Close asChild>
-                    <button type="button" className="cursor-pointer rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600">
-                      Cancel
-                    </button>
-                  </Dialog.Close>
-                  <button
-                    type="button"
-                    onClick={handleCreateEventRule}
-                    disabled={!evName.trim() || !evTrigger.trim()}
-                    className="cursor-pointer rounded-xl bg-[#0EA5E9] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50"
-                  >
-                    Create Event Rule
                   </button>
                 </div>
               </Dialog.Content>
@@ -1222,6 +1056,56 @@ export function LifecycleConfigTab({
                 </div>
               </div>
             </div>
+
+            {/* Active Mover & All-JML Event/Action Rules Tied Into This Transfer */}
+            {(() => {
+              const moverLinkedRules = lifecycleEventRules.filter(
+                (r) => r.enabled && (r.jmlTieIn === 'Mover' || r.jmlTieIn === 'All JML')
+              );
+              if (moverLinkedRules.length === 0) return null;
+              return (
+                <div className="mt-4 rounded-xl border border-sky-200/80 bg-sky-50/30 p-3.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold text-[#0284C7] uppercase">
+                      <Zap className="h-3.5 w-3.5" />
+                      <span>
+                        Calculated Event &amp; Action Rules Firing on Mover Transfer ({moverLinkedRules.length})
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onSubtabChange('events')}
+                      className="cursor-pointer font-mono text-[10px] font-semibold text-[#0284C7] hover:underline"
+                    >
+                      Edit in Events &amp; Actions →
+                    </button>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+                    {moverLinkedRules.map((r) => (
+                      <div
+                        key={r.id}
+                        className="rounded-lg border border-sky-200/70 bg-white px-3 py-2"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded bg-[#0F172A] px-1.5 py-0.5 font-mono text-[9px] font-bold text-white">
+                            {r.code}
+                          </span>
+                          <span className="font-semibold text-[#0F172A]">{r.name}</span>
+                        </div>
+                        {r.attributeMutations.length > 0 && (
+                          <div className="mt-1 font-mono text-[10px] text-emerald-700">
+                            Mutates:{' '}
+                            {r.attributeMutations
+                              .map((m) => `${m.targetObject}.${m.property} → ${m.value}`)
+                              .join(' · ')}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1482,186 +1366,7 @@ export function LifecycleConfigTab({
       {/* ================================================================== */}
       {/* 4. CUSTOM JML EVENTS & ACTIONS STUDIO                              */}
       {/* ================================================================== */}
-      {subtab === 'events' && (
-        <div className="space-y-3">
-          {lifecycleEventRules.map((rule) => (
-            <div
-              key={rule.id}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                      {rule.code}
-                    </span>
-                    <span className="rounded-full bg-sky-50 px-2 py-0.5 font-mono text-[10px] font-bold text-[#0284C7]">
-                      {rule.eventCategory}
-                    </span>
-                    <span className="rounded bg-indigo-50 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-700">
-                      P{rule.priority}
-                    </span>
-                    {rule.dryRunOnly && (
-                      <span className="rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-700">
-                        Dry-Run Mode
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    value={rule.name}
-                    onChange={(e) =>
-                      updateLifecycleEventRule(rule.id, { name: e.target.value })
-                    }
-                    className="w-full rounded bg-transparent font-heading text-sm font-bold text-[#0F172A] hover:bg-slate-50 focus:bg-[#F8FAFC] focus:px-2 focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center gap-3 text-xs">
-                  <label className="flex items-center gap-1.5 font-mono text-[10px] text-slate-500">
-                    <span>Dry-Run</span>
-                    <Switch.Root
-                      checked={rule.dryRunOnly}
-                      onCheckedChange={(checked) =>
-                        updateLifecycleEventRule(rule.id, { dryRunOnly: checked })
-                      }
-                      className="relative h-5 w-9 cursor-pointer rounded-full bg-slate-200 transition-colors data-[state=checked]:bg-amber-500"
-                    >
-                      <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
-                    </Switch.Root>
-                  </label>
-                  <label className="flex items-center gap-1.5 font-mono text-[10px] text-slate-500">
-                    <span>Active</span>
-                    <Switch.Root
-                      checked={rule.enabled}
-                      onCheckedChange={(checked) =>
-                        updateLifecycleEventRule(rule.id, { enabled: checked })
-                      }
-                      className="relative h-5 w-9 cursor-pointer rounded-full bg-slate-200 transition-colors data-[state=checked]:bg-emerald-500"
-                    >
-                      <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white shadow transition-transform data-[state=checked]:translate-x-[18px]" />
-                    </Switch.Root>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => deleteLifecycleEventRule(rule.id)}
-                    className="cursor-pointer rounded p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                    title="Delete event rule"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <div className="mt-3 grid grid-cols-1 gap-3 text-xs md:grid-cols-12">
-                <div className="md:col-span-4">
-                  <label className="block font-mono text-[9px] font-bold text-slate-400 uppercase">
-                    Trigger Event
-                  </label>
-                  <input
-                    type="text"
-                    value={rule.triggerEvent}
-                    onChange={(e) =>
-                      updateLifecycleEventRule(rule.id, { triggerEvent: e.target.value })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#0284C7]"
-                  />
-                </div>
-                <div className="md:col-span-5">
-                  <label className="block font-mono text-[9px] font-bold text-slate-400 uppercase">
-                    Condition Expression
-                  </label>
-                  <input
-                    type="text"
-                    value={rule.conditionExpression}
-                    onChange={(e) =>
-                      updateLifecycleEventRule(rule.id, {
-                        conditionExpression: e.target.value,
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-[11px] text-slate-700"
-                  />
-                </div>
-                <div className="md:col-span-3">
-                  <label className="block font-mono text-[9px] font-bold text-slate-400 uppercase">
-                    Target Engine
-                  </label>
-                  <select
-                    value={rule.assignedEngine}
-                    onChange={(e) =>
-                      updateLifecycleEventRule(rule.id, {
-                        assignedEngine: e.target.value as LifecycleEventRule['assignedEngine'],
-                      })
-                    }
-                    className="mt-1 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1.5 font-mono text-[11px] font-semibold text-[#0F172A]"
-                  >
-                    <option value="JML Engine">JML Engine</option>
-                    <option value="Policy Engine">Policy Engine</option>
-                    <option value="Workflow Engine">Workflow Engine</option>
-                    <option value="Provisioning Engine">Provisioning Engine</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Event Rule Actions */}
-              <div className="mt-3 rounded-xl border border-slate-100 bg-[#F8FAFC] p-3">
-                <div className="font-mono text-[9px] font-bold text-slate-400 uppercase">
-                  Automated Actions ({rule.actions.length})
-                </div>
-                <div className="mt-1.5 space-y-1.5">
-                  {rule.actions.map((a, idx) => (
-                    <div
-                      key={`${rule.id}-a-${idx}`}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
-                    >
-                      <span className="text-slate-700">
-                        <strong className="mr-1.5 font-mono text-[10px] text-[#0284C7]">
-                          {idx + 1}.
-                        </strong>
-                        {a}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => removeEventRuleAction(rule.id, idx)}
-                        className="cursor-pointer text-slate-400 hover:text-rose-600"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                  <div className="flex gap-1.5 pt-1">
-                    <input
-                      type="text"
-                      value={eventActionDrafts[rule.id] ?? ''}
-                      onChange={(e) =>
-                        setEventActionDrafts((prev) => ({
-                          ...prev,
-                          [rule.id]: e.target.value,
-                        }))
-                      }
-                      placeholder="Add automated action to execute when this event fires..."
-                      className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const txt = (eventActionDrafts[rule.id] ?? '').trim();
-                        if (!txt) return;
-                        addEventRuleAction(rule.id, txt);
-                        setEventActionDrafts((p) => ({ ...p, [rule.id]: '' }));
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-[#0F172A] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0EA5E9]"
-                    >
-                      <Plus className="h-3 w-3" />
-                      <span>Add Action</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+      {subtab === 'events' && <EventsActionsStudio />}
 
       {/* ================================================================== */}
       {/* 5. POLICIES, VERSIONING & CONFLICT DETECTION                       */}

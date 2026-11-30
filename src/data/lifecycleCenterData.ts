@@ -129,19 +129,201 @@ export interface RehireDetectionCase {
   status: 'Detected — Review' | 'Approved (Restored Clean Access)';
 }
 
+export type EventActionCategory =
+  | 'JML'
+  | 'Entitlement'
+  | 'AD OU'
+  | 'License'
+  | 'Access Review'
+  | 'Non-Human / AI'
+  | 'Compliance / SoD'
+  | 'Account / Connector';
+
+export type EventTriggerKind = 'Create' | 'Update' | 'Delete' | 'Timer';
+
+export type EventTargetObject =
+  | 'Identity'
+  | 'Entitlement'
+  | 'Target Account'
+  | 'Active Directory OU'
+  | 'License SKU'
+  | 'Non-Human ID'
+  | 'Business Role';
+
+export type EventJmlTieIn =
+  | 'None'
+  | 'Joiner'
+  | 'Mover'
+  | 'Leaver'
+  | 'Rehire'
+  | 'All JML';
+
+export type ReconciliationFilterMode =
+  | 'Any'
+  | 'Reconciled Only'
+  | 'Unreconciled (Direct Drift) Only'
+  | 'Pending Certification';
+
+export interface EventPropertyFilter {
+  id: string;
+  property: string;
+  operator:
+    | 'equals'
+    | 'not_equals'
+    | 'contains'
+    | 'greater_than'
+    | 'less_than'
+    | 'is_empty'
+    | 'changed_to';
+  value: string;
+}
+
+export interface EventContextFilter {
+  operator: 'ALL_OF' | 'ANY_OF' | 'NONE_OF';
+  contexts: string[];
+}
+
+export interface EventEntitlementScope {
+  enabled: boolean;
+  entitlementName: string;
+  reconciliationMode: ReconciliationFilterMode;
+}
+
+export interface EventAttributeMutation {
+  id: string;
+  targetObject:
+    | 'Triggering Object'
+    | 'Related Identity'
+    | 'Target Account'
+    | 'Target Entitlement'
+    | 'Target AD OU';
+  property: string;
+  operation: 'Set Value' | 'Append' | 'Clear' | 'Increment' | 'Compute Expression';
+  value: string;
+}
+
 export interface LifecycleEventRule {
   id: string;
   code: string;
   name: string;
-  eventCategory: 'Joiner' | 'Mover' | 'Leaver' | 'Rehire' | 'Exception';
+  eventCategory: EventActionCategory;
+  triggerKind: EventTriggerKind;
   triggerEvent: string;
+  timerSchedule?: string;
+  targetObject: EventTargetObject;
+  jmlTieIn: EventJmlTieIn;
+  propertyFilters: EventPropertyFilter[];
+  contextFilter?: EventContextFilter;
+  entitlementScope?: EventEntitlementScope;
   conditionExpression: string;
   assignedEngine: 'JML Engine' | 'Policy Engine' | 'Workflow Engine' | 'Provisioning Engine';
+  attributeMutations: EventAttributeMutation[];
   actions: string[];
   enabled: boolean;
   dryRunOnly: boolean;
   priority: number;
 }
+
+export const EVENT_OBJECT_PROPERTIES: Record<EventTargetObject, string[]> = {
+  Identity: [
+    'jmlStatus',
+    'department',
+    'company',
+    'title',
+    'type',
+    'location',
+    'manager',
+    'costCenter',
+    'riskScore',
+    'daysUntilExit',
+    'provisioningDate',
+    'licenseSku',
+    'adOuDn',
+    'reviewRequired',
+  ],
+  Entitlement: [
+    'name',
+    'application',
+    'sensitivity',
+    'source',
+    'status',
+    'memberCount',
+    'daysEmpty',
+    'owner',
+    'reconciliationState',
+  ],
+  'Target Account': [
+    'accountName',
+    'application',
+    'correlationState',
+    'accountStatus',
+    'privileged',
+    'daysInactive',
+    'distinguishedName',
+    'riskScore',
+  ],
+  'Active Directory OU': [
+    'name',
+    'distinguishedName',
+    'domain',
+    'businessOwner',
+    'technicalCustodian',
+    'governanceState',
+    'riskScore',
+    'containsPrivilegedAccounts',
+    'namingCompliant',
+  ],
+  'License SKU': [
+    'skuCode',
+    'name',
+    'vendor',
+    'consumed',
+    'totalPurchased',
+    'reclaimableInactive',
+    'utilizationPct',
+  ],
+  'Non-Human ID': [
+    'name',
+    'kind',
+    'owner',
+    'targetSystem',
+    'status',
+    'privilegeScope',
+    'secretTtlHours',
+  ],
+  'Business Role': [
+    'name',
+    'owner',
+    'members',
+    'riskLevel',
+    'sodConflicts',
+    'recertificationDays',
+  ],
+};
+
+export const AVAILABLE_IDENTITY_CONTEXTS: string[] = [
+  'EMEA Finance',
+  'ZA-JHB HQ',
+  'PCI-DSS Scope',
+  'Privileged Ops',
+  'External Contractor',
+  'Cloud & Platform Eng',
+  'Executive Leadership',
+  'Remote Workforce',
+];
+
+export const SAMPLE_TARGET_ENTITLEMENTS: string[] = [
+  'Any Entitlement',
+  'SAP:FI_PAYMENT_APPROVER',
+  'SAP:FI_AP_CLERK',
+  'AWS:ProdVaultAdmin',
+  'Snowflake:PII_LAKE_READER',
+  'Microsoft 365 E5 (SPE_E5)',
+  'Microsoft 365 E3 (SPE_E3)',
+  'AD:SG_FIN_APPROVERS',
+  'AD:Domain_Admins_Breakglass',
+  'GitHub Enterprise Cloud',
+];
 
 export const INITIAL_JOINER_POLICIES: JoinerPolicyConfig[] = [
   {
@@ -697,14 +879,38 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
     id: 'ler-1',
     code: 'EVT-JML-01',
     name: 'Pre-Hire Start Date Rescheduled',
-    eventCategory: 'Joiner',
-    triggerEvent: 'HRIS.StartDate.Updated',
-    conditionExpression: 'identity.status == "Pre-Hire" && delta.startDate != null',
+    eventCategory: 'JML',
+    triggerKind: 'Update',
+    triggerEvent: 'HRIS.Identity.StartDateUpdated',
+    targetObject: 'Identity',
+    jmlTieIn: 'Joiner',
+    propertyFilters: [
+      { id: 'pf-1a', property: 'jmlStatus', operator: 'equals', value: 'Joiner' },
+      { id: 'pf-1b', property: 'provisioningDate', operator: 'changed_to', value: 'Future Date' },
+    ],
+    contextFilter: { operator: 'ANY_OF', contexts: ['ZA-JHB HQ', 'Remote Workforce'] },
+    conditionExpression: 'identity.jmlStatus == "Joiner" && delta.provisioningDate != null',
     assignedEngine: 'JML Engine',
+    attributeMutations: [
+      {
+        id: 'mut-1a',
+        targetObject: 'Triggering Object',
+        property: 'provisioningDate',
+        operation: 'Set Value',
+        value: '${hris.newStartDate}',
+      },
+      {
+        id: 'mut-1b',
+        targetObject: 'Target Account',
+        property: 'accountStatus',
+        operation: 'Set Value',
+        value: 'Staged (Disabled Until Start)',
+      },
+    ],
     actions: [
       'Reschedule AD & Entra ID account enablement date',
-      'Notify hiring manager and IT Service Desk of updated Day-1 date',
-      'Hold birthright license assignment until new start date',
+      'Hold birthright M365 license assignment until updated start date',
+      'Notify hiring manager and IT Service Desk',
     ],
     enabled: true,
     dryRunOnly: false,
@@ -713,15 +919,40 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
   {
     id: 'ler-2',
     code: 'EVT-JML-02',
-    name: 'Contractor Expiry 7-Day Renewal Alert',
-    eventCategory: 'Leaver',
-    triggerEvent: 'Schedule.ContractEndDate.TMinus7Days',
-    conditionExpression: 'identity.type == "Contractor" && daysUntilExit <= 7',
+    name: 'Contractor Expiry T-7 Days Pre-Offboarding',
+    eventCategory: 'JML',
+    triggerKind: 'Timer',
+    triggerEvent: 'Timer.ContractorEndDate.TMinus7d',
+    timerSchedule: 'Daily 06:00 SAST (T-7d before exit)',
+    targetObject: 'Identity',
+    jmlTieIn: 'Leaver',
+    propertyFilters: [
+      { id: 'pf-2a', property: 'type', operator: 'equals', value: 'Contractor' },
+      { id: 'pf-2b', property: 'daysUntilExit', operator: 'less_than', value: '8' },
+    ],
+    contextFilter: { operator: 'ANY_OF', contexts: ['External Contractor'] },
+    conditionExpression: 'identity.type == "Contractor" && identity.daysUntilExit <= 7',
     assignedEngine: 'Workflow Engine',
+    attributeMutations: [
+      {
+        id: 'mut-2a',
+        targetObject: 'Triggering Object',
+        property: 'jmlStatus',
+        operation: 'Set Value',
+        value: 'Offboarding Pre-Staged',
+      },
+      {
+        id: 'mut-2b',
+        targetObject: 'Target Account',
+        property: 'accountStatus',
+        operation: 'Set Value',
+        value: 'Scheduled Disable (23:59 Exit Date)',
+      },
+    ],
     actions: [
-      'Dispatch branded renewal/offboarding confirmation email to sponsor',
-      'Pre-stage 6-step Leaver dry-run simulation job',
-      'Escalate to Vendor Governance if unanswered after 48h',
+      'Dispatch branded sponsor renewal / termination confirmation email',
+      'Pre-stage 6-step Leaver execution packet in Provisioning Engine',
+      'Escalate to Vendor Governance if unanswered within 48h',
     ],
     enabled: true,
     dryRunOnly: false,
@@ -730,15 +961,37 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
   {
     id: 'ler-3',
     code: 'EVT-JML-03',
-    name: 'Manager Terminated — Reassign Direct Reports & Approvals',
-    eventCategory: 'Leaver',
-    triggerEvent: 'JML.Leaver.ManagerOffboarded',
-    conditionExpression: 'identity.directReportsCount > 0 || identity.pendingApprovalsCount > 0',
+    name: 'Manager Terminated — Transfer Direct Reports & AD OU Ownership',
+    eventCategory: 'JML',
+    triggerKind: 'Update',
+    triggerEvent: 'JML.Identity.Terminated',
+    targetObject: 'Identity',
+    jmlTieIn: 'Leaver',
+    propertyFilters: [
+      { id: 'pf-3a', property: 'jmlStatus', operator: 'changed_to', value: 'Deactivated' },
+    ],
+    conditionExpression: 'identity.jmlStatus == "Deactivated" && identity.ownedAssetsCount > 0',
     assignedEngine: 'Workflow Engine',
+    attributeMutations: [
+      {
+        id: 'mut-3a',
+        targetObject: 'Target AD OU',
+        property: 'businessOwner',
+        operation: 'Set Value',
+        value: '${identity.skipLevelManager}',
+      },
+      {
+        id: 'mut-3b',
+        targetObject: 'Triggering Object',
+        property: 'reviewRequired',
+        operation: 'Set Value',
+        value: 'false',
+      },
+    ],
     actions: [
       'Re-route pending Access Reviews & Marketplace approvals to Skip-Level Manager',
-      'Transfer OU & Non-Human ID ownership to Department Head',
-      'Flag orphaned direct reports for HRIS manager update',
+      'Transfer owned AD OUs & Non-Human IDs to Department Head',
+      'Flag orphaned direct reports for HRIS manager reassignment',
     ],
     enabled: true,
     dryRunOnly: false,
@@ -747,15 +1000,37 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
   {
     id: 'ler-4',
     code: 'EVT-JML-04',
-    name: 'Mover Cross-Entity Transfer OU & SoD Gate',
-    eventCategory: 'Mover',
-    triggerEvent: 'HRIS.CompanyOrDepartment.Changed',
-    conditionExpression: 'delta.company != null || delta.department != null',
+    name: 'Cross-Department Mover — Finance / PCI Context Risk & Grace Window',
+    eventCategory: 'JML',
+    triggerKind: 'Update',
+    triggerEvent: 'HRIS.Identity.DepartmentChanged',
+    targetObject: 'Identity',
+    jmlTieIn: 'Mover',
+    propertyFilters: [
+      { id: 'pf-4a', property: 'department', operator: 'changed_to', value: 'Any New Dept' },
+    ],
+    contextFilter: { operator: 'ANY_OF', contexts: ['EMEA Finance', 'PCI-DSS Scope'] },
+    conditionExpression: 'delta.department != null && context ANY_OF [EMEA Finance, PCI-DSS Scope]',
     assignedEngine: 'Policy Engine',
+    attributeMutations: [
+      {
+        id: 'mut-4a',
+        targetObject: 'Triggering Object',
+        property: 'reviewRequired',
+        operation: 'Set Value',
+        value: 'true',
+      },
+      {
+        id: 'mut-4b',
+        targetObject: 'Triggering Object',
+        property: 'riskScore',
+        operation: 'Increment',
+        value: '+10 (Pending Mover SoD Check)',
+      },
+    ],
     actions: [
-      'Re-evaluate OU Assignment Policies & stage AD Move-ADObject',
-      'Run SoD pre-check against new + retained roles',
-      'Trigger 7-day access transition grace window before legacy removal',
+      'Trigger Mover SoD pre-check across retained + incoming roles',
+      'Apply 7-day transition grace window before stripping legacy Finance entitlements',
     ],
     enabled: true,
     dryRunOnly: false,
@@ -763,19 +1038,292 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
   },
   {
     id: 'ler-5',
-    code: 'EVT-JML-05',
-    name: 'No-Show Hire Auto-Revocation',
-    eventCategory: 'Joiner',
-    triggerEvent: 'HRIS.HireStatus.NoShow',
-    conditionExpression: 'identity.jmlStatus == "Joiner" && hris.hireStatus == "No-Show"',
-    assignedEngine: 'Provisioning Engine',
+    code: 'EVT-ENT-01',
+    name: 'Unreconciled Direct Privileged Grant — Auto-Contain Drift',
+    eventCategory: 'Entitlement',
+    triggerKind: 'Create',
+    triggerEvent: 'Import.Entitlement.DirectGrantDetected',
+    targetObject: 'Entitlement',
+    jmlTieIn: 'All JML',
+    propertyFilters: [
+      { id: 'pf-5a', property: 'sensitivity', operator: 'equals', value: 'Critical' },
+    ],
+    entitlementScope: {
+      enabled: true,
+      entitlementName: 'SAP:FI_PAYMENT_APPROVER',
+      reconciliationMode: 'Unreconciled (Direct Drift) Only',
+    },
+    conditionExpression: 'entitlement.reconciled == false && entitlement.sensitivity == "Critical"',
+    assignedEngine: 'Policy Engine',
+    attributeMutations: [
+      {
+        id: 'mut-5a',
+        targetObject: 'Target Entitlement',
+        property: 'status',
+        operation: 'Set Value',
+        value: 'Drift (Quarantine Pending)',
+      },
+      {
+        id: 'mut-5b',
+        targetObject: 'Related Identity',
+        property: 'riskScore',
+        operation: 'Increment',
+        value: '+25',
+      },
+    ],
     actions: [
-      'Immediately disable pre-created AD & Entra ID accounts',
-      'Reclaim allocated M365 & SaaS license SKUs back to pool',
-      'Move AD account to OU=Disabled,OU=NoShow and close onboarding ticket',
+      'Open urgent Governance Assurance & SoD exception ticket',
+      'Trigger immediate Entitlement Owner attestation or auto-revoke after 24h',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 190,
+  },
+  {
+    id: 'ler-6',
+    code: 'EVT-ENT-02',
+    name: 'Zero-Member Unreconciled Entitlement Hygiene Cleanup',
+    eventCategory: 'Entitlement',
+    triggerKind: 'Timer',
+    triggerEvent: 'Timer.EmptyEntitlement.60Days',
+    timerSchedule: 'Weekly Sunday 02:00 SAST',
+    targetObject: 'Entitlement',
+    jmlTieIn: 'None',
+    propertyFilters: [
+      { id: 'pf-6a', property: 'memberCount', operator: 'equals', value: '0' },
+      { id: 'pf-6b', property: 'daysEmpty', operator: 'greater_than', value: '60' },
+    ],
+    entitlementScope: {
+      enabled: true,
+      entitlementName: 'Any Entitlement',
+      reconciliationMode: 'Unreconciled (Direct Drift) Only',
+    },
+    conditionExpression: 'entitlement.memberCount == 0 && entitlement.daysEmpty > 60 && !reconciled',
+    assignedEngine: 'Provisioning Engine',
+    attributeMutations: [
+      {
+        id: 'mut-6a',
+        targetObject: 'Triggering Object',
+        property: 'status',
+        operation: 'Set Value',
+        value: 'Deletion Queued (GA-CTRL-07)',
+      },
+    ],
+    actions: [
+      'Queue target system deletion task via GA-CTRL-07 connector workflow',
+      'Notify Entitlement Owner 7 days before permanent removal',
     ],
     enabled: true,
     dryRunOnly: true,
-    priority: 200,
+    priority: 90,
+  },
+  {
+    id: 'ler-7',
+    code: 'EVT-ADOU-01',
+    name: 'Mover Transfer — Dynamic Policy-Driven AD OU Move',
+    eventCategory: 'AD OU',
+    triggerKind: 'Update',
+    triggerEvent: 'JML.Identity.OrgAttributesChanged',
+    targetObject: 'Active Directory OU',
+    jmlTieIn: 'Mover',
+    propertyFilters: [
+      { id: 'pf-7a', property: 'governanceState', operator: 'equals', value: 'Managed' },
+    ],
+    conditionExpression: 'identity.company OR identity.department changed -> resolve OU Assignment Policy',
+    assignedEngine: 'Provisioning Engine',
+    attributeMutations: [
+      {
+        id: 'mut-7a',
+        targetObject: 'Target Account',
+        property: 'distinguishedName',
+        operation: 'Compute Expression',
+        value: 'resolveOuPolicyDn(identity.company, identity.department, identity.type)',
+      },
+      {
+        id: 'mut-7b',
+        targetObject: 'Related Identity',
+        property: 'adOuDn',
+        operation: 'Set Value',
+        value: '${resolvedPolicyOuDn}',
+      },
+    ],
+    actions: [
+      'Execute Move-ADObject over LDAPS (636) to newly matched target OU',
+      'Verify GPO inheritance & record OU reassignment in Identity Lifecycle Timeline',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 140,
+  },
+  {
+    id: 'ler-8',
+    code: 'EVT-ADOU-02',
+    name: 'Unmanaged AD OU Created Without Business Owner',
+    eventCategory: 'AD OU',
+    triggerKind: 'Create',
+    triggerEvent: 'AD.Discovery.NewOuCreated',
+    targetObject: 'Active Directory OU',
+    jmlTieIn: 'None',
+    propertyFilters: [
+      { id: 'pf-8a', property: 'businessOwner', operator: 'is_empty', value: 'true' },
+    ],
+    conditionExpression: 'ou.businessOwner == null && ou.governanceState == "Discovered"',
+    assignedEngine: 'Policy Engine',
+    attributeMutations: [
+      {
+        id: 'mut-8a',
+        targetObject: 'Triggering Object',
+        property: 'governanceState',
+        operation: 'Set Value',
+        value: 'Non-Compliant',
+      },
+      {
+        id: 'mut-8b',
+        targetObject: 'Triggering Object',
+        property: 'riskScore',
+        operation: 'Set Value',
+        value: '78',
+      },
+    ],
+    actions: [
+      'Flag OU in AD Structural Governance & escalate to AD Technical Custodian',
+      'Create mandatory OU ownership attestation task',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 130,
+  },
+  {
+    id: 'ler-9',
+    code: 'EVT-LIC-01',
+    name: 'Inactive M365 E5 License Reclamation (45d Unused)',
+    eventCategory: 'License',
+    triggerKind: 'Timer',
+    triggerEvent: 'Timer.LicenseUsage.45DaysInactive',
+    timerSchedule: 'Monthly 1st at 03:00 SAST',
+    targetObject: 'License SKU',
+    jmlTieIn: 'All JML',
+    propertyFilters: [
+      { id: 'pf-9a', property: 'skuCode', operator: 'equals', value: 'SPE_E5' },
+      { id: 'pf-9b', property: 'reclaimableInactive', operator: 'greater_than', value: '0' },
+    ],
+    entitlementScope: {
+      enabled: true,
+      entitlementName: 'Microsoft 365 E5 (SPE_E5)',
+      reconciliationMode: 'Reconciled Only',
+    },
+    conditionExpression: 'account.daysInactive >= 45 && entitlement == SPE_E5 && reconciled == true',
+    assignedEngine: 'Provisioning Engine',
+    attributeMutations: [
+      {
+        id: 'mut-9a',
+        targetObject: 'Related Identity',
+        property: 'licenseSku',
+        operation: 'Set Value',
+        value: 'Microsoft 365 E3 (SPE_E3)',
+      },
+    ],
+    actions: [
+      'Downgrade reconciled SPE_E5 assignment to SPE_E3 via Entra Graph API',
+      'Return seat to license pool (saves R370/mo per reclaimed user)',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 95,
+  },
+  {
+    id: 'ler-10',
+    code: 'EVT-NHI-01',
+    name: 'Human Owner Deleted / Offboarded — Contain Non-Human & AI IDs',
+    eventCategory: 'Non-Human / AI',
+    triggerKind: 'Delete',
+    triggerEvent: 'JML.Owner.DeletedOrOffboarded',
+    targetObject: 'Non-Human ID',
+    jmlTieIn: 'Leaver',
+    propertyFilters: [
+      { id: 'pf-10a', property: 'status', operator: 'not_equals', value: 'Decommissioned' },
+    ],
+    conditionExpression: 'nonHuman.owner.jmlStatus == "Deactivated" || nonHuman.owner == null',
+    assignedEngine: 'Policy Engine',
+    attributeMutations: [
+      {
+        id: 'mut-10a',
+        targetObject: 'Triggering Object',
+        property: 'status',
+        operation: 'Set Value',
+        value: 'Ownership Escalated',
+      },
+      {
+        id: 'mut-10b',
+        targetObject: 'Triggering Object',
+        property: 'secretTtlHours',
+        operation: 'Set Value',
+        value: '24',
+      },
+    ],
+    actions: [
+      'Reduce API key / token TTL to 24h and notify SecOps',
+      'Route mandatory custodian reassignment approval to Department Head',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 180,
   },
 ];
+
+export interface DynamicRuleCalculatedChange {
+  id: string;
+  ruleCode: string;
+  ruleName: string;
+  category: EventActionCategory;
+  triggerKind: EventTriggerKind;
+  targetObject: string;
+  mutationSummary: string;
+  actionSummary: string;
+  dryRunOnly: boolean;
+}
+
+/**
+ * Evaluates active Event & Action rules that tie into Leaver / All JML lifecycles
+ * so Predicted Leavers automatically incorporate newly created or modified JML rules.
+ */
+export function computeDynamicLeaverRuleChanges(
+  rules: LifecycleEventRule[],
+  leaver: {
+    identityType: 'Employee' | 'Contractor';
+    daysUntilExit: number;
+    department: string;
+  }
+): DynamicRuleCalculatedChange[] {
+  return rules
+    .filter((r) => {
+      if (!r.enabled) return false;
+      if (r.jmlTieIn !== 'Leaver' && r.jmlTieIn !== 'All JML') return false;
+      // Check simple contractor filter match so contractor-only rules only attach to contractors
+      const typeFilter = r.propertyFilters.find((f) => f.property === 'type');
+      if (
+        typeFilter &&
+        typeFilter.operator === 'equals' &&
+        typeFilter.value.toLowerCase() !== leaver.identityType.toLowerCase()
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map((r) => ({
+      id: `dyn-${r.id}`,
+      ruleCode: r.code,
+      ruleName: r.name,
+      category: r.eventCategory,
+      triggerKind: r.triggerKind,
+      targetObject: r.targetObject,
+      mutationSummary:
+        r.attributeMutations.length > 0
+          ? r.attributeMutations
+              .map((m) => `${m.targetObject}.${m.property} → ${m.value}`)
+              .join(' · ')
+          : r.actions[0] ?? 'Lifecycle rule action',
+      actionSummary: r.actions[0] ?? 'Execute configured event rule',
+      dryRunOnly: r.dryRunOnly,
+    }));
+}

@@ -109,6 +109,8 @@ import {
   type JoinerPolicyConfig,
   type LeaverExecutionStep,
   type LeaverScenarioPolicy,
+  type EventAttributeMutation,
+  type EventPropertyFilter,
   type LifecycleEventRule,
   type LifecycleExceptionItem,
   type LifecycleWorkflowDef,
@@ -559,6 +561,21 @@ interface DemoStore {
   addLifecycleEventRule: (rule: Omit<LifecycleEventRule, 'id'>) => void;
   updateLifecycleEventRule: (ruleId: string, patch: Partial<LifecycleEventRule>) => void;
   deleteLifecycleEventRule: (ruleId: string) => void;
+  addEventPropertyFilter: (
+    ruleId: string,
+    filter: Omit<EventPropertyFilter, 'id'>
+  ) => void;
+  removeEventPropertyFilter: (ruleId: string, filterId: string) => void;
+  addEventAttributeMutation: (
+    ruleId: string,
+    mutation: Omit<EventAttributeMutation, 'id'>
+  ) => void;
+  updateEventAttributeMutation: (
+    ruleId: string,
+    mutationId: string,
+    patch: Partial<EventAttributeMutation>
+  ) => void;
+  removeEventAttributeMutation: (ruleId: string, mutationId: string) => void;
   addEventRuleAction: (ruleId: string, actionText: string) => void;
   removeEventRuleAction: (ruleId: string, index: number) => void;
 
@@ -6778,7 +6795,84 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     if (!existing) return;
     set((s) => ({
       lifecycleEventRules: s.lifecycleEventRules.filter((r) => r.id !== ruleId),
-      toastMessage: `Deleted JML Event Rule "${existing.name}".`,
+      toastMessage: `Deleted Event/Action Rule "${existing.name}".`,
+    }));
+  },
+
+  addEventPropertyFilter: (ruleId, filter) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              propertyFilters: [
+                ...r.propertyFilters,
+                { ...filter, id: `pf-${Date.now()}` },
+              ],
+            }
+          : r
+      ),
+      toastMessage: `Added property filter (${filter.property} ${filter.operator} ${filter.value}).`,
+    }));
+  },
+
+  removeEventPropertyFilter: (ruleId, filterId) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              propertyFilters: r.propertyFilters.filter((f) => f.id !== filterId),
+            }
+          : r
+      ),
+    }));
+  },
+
+  addEventAttributeMutation: (ruleId, mutation) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              attributeMutations: [
+                ...r.attributeMutations,
+                { ...mutation, id: `mut-${Date.now()}` },
+              ],
+            }
+          : r
+      ),
+      toastMessage: `Added attribute mutation: ${mutation.targetObject}.${mutation.property} (${mutation.operation}).`,
+    }));
+  },
+
+  updateEventAttributeMutation: (ruleId, mutationId, patch) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              attributeMutations: r.attributeMutations.map((m) =>
+                m.id === mutationId ? { ...m, ...patch } : m
+              ),
+            }
+          : r
+      ),
+    }));
+  },
+
+  removeEventAttributeMutation: (ruleId, mutationId) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? {
+              ...r,
+              attributeMutations: r.attributeMutations.filter(
+                (m) => m.id !== mutationId
+              ),
+            }
+          : r
+      ),
     }));
   },
 
