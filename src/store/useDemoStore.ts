@@ -99,6 +99,7 @@ import {
 import {
   INITIAL_JOINER_POLICIES,
   INITIAL_LEAVER_SCENARIOS,
+  INITIAL_LIFECYCLE_EVENT_RULES,
   INITIAL_LIFECYCLE_EXCEPTIONS,
   INITIAL_LIFECYCLE_WORKFLOWS,
   INITIAL_MOVER_SCENARIOS,
@@ -106,7 +107,9 @@ import {
   INITIAL_POLICY_VERSIONS,
   INITIAL_REHIRE_DETECTIONS,
   type JoinerPolicyConfig,
+  type LeaverExecutionStep,
   type LeaverScenarioPolicy,
+  type LifecycleEventRule,
   type LifecycleExceptionItem,
   type LifecycleWorkflowDef,
   type MoverChangeScenario,
@@ -187,6 +190,7 @@ interface DemoStore {
   policyVersions: PolicyVersionRecord[];
   policyConflicts: PolicyConflictItem[];
   rehireDetections: RehireDetectionCase[];
+  lifecycleEventRules: LifecycleEventRule[];
   auditLog: DemoAuditEntry[];
 
   setActiveSection: (section: DemoSectionId) => void;
@@ -509,16 +513,55 @@ interface DemoStore {
 
   // Lifecycle Management Centre actions
   toggleJoinerPolicy: (policyId: string) => void;
+  addJoinerPolicy: (policy: Omit<JoinerPolicyConfig, 'id' | 'matchedJoiners30d' | 'avgCompletionMins'>) => void;
+  deleteJoinerPolicy: (policyId: string) => void;
   updateJoinerPolicy: (
     policyId: string,
     patch: Partial<JoinerPolicyConfig>
   ) => void;
+  addJoinerCondition: (
+    policyId: string,
+    condition: { field: string; operator: string; value: string }
+  ) => void;
+  removeJoinerCondition: (policyId: string, index: number) => void;
+  addJoinerAction: (policyId: string, actionText: string) => void;
+  updateJoinerAction: (policyId: string, index: number, actionText: string) => void;
+  moveJoinerAction: (policyId: string, index: number, direction: 'up' | 'down') => void;
+  removeJoinerAction: (policyId: string, index: number) => void;
+
+  addMoverScenario: (scenario: Omit<MoverChangeScenario, 'id' | 'events30d'>) => void;
   updateMoverScenario: (
     scenarioId: string,
     patch: Partial<MoverChangeScenario>
   ) => void;
+  deleteMoverScenario: (scenarioId: string) => void;
+
+  addLeaverScenario: (scenario: Omit<LeaverScenarioPolicy, 'id' | 'events30d'>) => void;
+  updateLeaverScenario: (
+    scenarioId: string,
+    patch: Partial<LeaverScenarioPolicy>
+  ) => void;
+  deleteLeaverScenario: (scenarioId: string) => void;
   toggleLeaverScenario: (scenarioId: string) => void;
   toggleLeaverStep: (scenarioId: string, stepId: string) => void;
+  addLeaverStep: (
+    scenarioId: string,
+    step: Omit<LeaverExecutionStep, 'id' | 'order'>
+  ) => void;
+  updateLeaverStep: (
+    scenarioId: string,
+    stepId: string,
+    patch: Partial<LeaverExecutionStep>
+  ) => void;
+  moveLeaverStep: (scenarioId: string, stepId: string, direction: 'up' | 'down') => void;
+  removeLeaverStep: (scenarioId: string, stepId: string) => void;
+
+  addLifecycleEventRule: (rule: Omit<LifecycleEventRule, 'id'>) => void;
+  updateLifecycleEventRule: (ruleId: string, patch: Partial<LifecycleEventRule>) => void;
+  deleteLifecycleEventRule: (ruleId: string) => void;
+  addEventRuleAction: (ruleId: string, actionText: string) => void;
+  removeEventRuleAction: (ruleId: string, index: number) => void;
+
   toggleLifecycleWorkflow: (workflowId: string) => void;
   replayLifecycleException: (exceptionId: string) => void;
   resolveLifecyclePolicyConflict: (conflictId: string) => void;
@@ -580,6 +623,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   policyVersions: INITIAL_POLICY_VERSIONS,
   policyConflicts: INITIAL_POLICY_CONFLICTS,
   rehireDetections: INITIAL_REHIRE_DETECTIONS,
+  lifecycleEventRules: INITIAL_LIFECYCLE_EVENT_RULES,
   auditLog: INITIAL_DEMO_AUDIT,
 
   setActiveSection: (section) => set({ activeSection: section }),
@@ -6392,6 +6436,52 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     }));
   },
 
+  addJoinerPolicy: (policy) => {
+    const id = `jp-${Date.now()}`;
+    const today = `${new Date().toISOString().slice(0, 10)} ${timeNow().slice(0, 5)}`;
+    set((s) => ({
+      joinerPolicies: [
+        ...s.joinerPolicies,
+        { ...policy, id, matchedJoiners30d: 0, avgCompletionMins: 15 },
+      ],
+      policyVersions: [
+        {
+          id: `pv-${Date.now()}`,
+          policyCode: policy.code,
+          policyName: policy.name,
+          version: policy.version || 'v1.0',
+          updatedBy: 'Priya Nair',
+          updatedAt: today,
+          changeSummary: `Created Joiner policy with ${policy.triggerConditions.length} conditions & ${policy.actions.length} actions.`,
+          isCurrent: true,
+        },
+        ...s.policyVersions,
+      ],
+      toastMessage: `Created Joiner policy "${policy.name}" (${policy.code}).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Lifecycle Centre',
+          processTag: policy.code,
+          tone: 'emerald',
+          action: `Created Joiner policy "${policy.name}" with ${policy.actions.length} ordered actions`,
+          target: policy.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  deleteJoinerPolicy: (policyId) => {
+    const pol = get().joinerPolicies.find((p) => p.id === policyId);
+    if (!pol) return;
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.filter((p) => p.id !== policyId),
+      toastMessage: `Deleted Joiner policy "${pol.name}".`,
+    }));
+  },
+
   updateJoinerPolicy: (policyId, patch) => {
     const pol = get().joinerPolicies.find((p) => p.id === policyId);
     if (!pol) return;
@@ -6399,7 +6489,100 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       joinerPolicies: s.joinerPolicies.map((p) =>
         p.id === policyId ? { ...p, ...patch } : p
       ),
-      toastMessage: `Updated Joiner configuration for "${pol.name}".`,
+      toastMessage: `Updated Joiner configuration for "${patch.name ?? pol.name}".`,
+    }));
+  },
+
+  addJoinerCondition: (policyId, condition) => {
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId
+          ? { ...p, triggerConditions: [...p.triggerConditions, condition] }
+          : p
+      ),
+      toastMessage: `Added trigger condition "${condition.field} ${condition.operator} ${condition.value}".`,
+    }));
+  },
+
+  removeJoinerCondition: (policyId, index) => {
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId
+          ? {
+              ...p,
+              triggerConditions: p.triggerConditions.filter((_, i) => i !== index),
+            }
+          : p
+      ),
+    }));
+  },
+
+  addJoinerAction: (policyId, actionText) => {
+    const trimmed = actionText.trim();
+    if (!trimmed) return;
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId ? { ...p, actions: [...p.actions, trimmed] } : p
+      ),
+      toastMessage: `Added Joiner action step: "${trimmed}".`,
+    }));
+  },
+
+  updateJoinerAction: (policyId, index, actionText) => {
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId
+          ? {
+              ...p,
+              actions: p.actions.map((a, i) => (i === index ? actionText : a)),
+            }
+          : p
+      ),
+    }));
+  },
+
+  moveJoinerAction: (policyId, index, direction) => {
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) => {
+        if (p.id !== policyId) return p;
+        const targetIdx = direction === 'up' ? index - 1 : index + 1;
+        if (targetIdx < 0 || targetIdx >= p.actions.length) return p;
+        const next = [...p.actions];
+        const [item] = next.splice(index, 1);
+        next.splice(targetIdx, 0, item);
+        return { ...p, actions: next };
+      }),
+    }));
+  },
+
+  removeJoinerAction: (policyId, index) => {
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId
+          ? { ...p, actions: p.actions.filter((_, i) => i !== index) }
+          : p
+      ),
+      toastMessage: 'Removed Joiner action step.',
+    }));
+  },
+
+  addMoverScenario: (scenario) => {
+    const id = `mv-${Date.now()}`;
+    set((s) => ({
+      moverScenarios: [...s.moverScenarios, { ...scenario, id, events30d: 0 }],
+      toastMessage: `Added Mover change scenario "${scenario.scenario}" (${scenario.recalculationMode}).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Identity Change Engine',
+          processTag: scenario.code,
+          tone: 'emerald',
+          action: `Added Mover scenario "${scenario.scenario}" watching "${scenario.attributeWatched}"`,
+          target: scenario.attributeWatched,
+        },
+        ...s.auditLog,
+      ],
     }));
   },
 
@@ -6410,7 +6593,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       moverScenarios: s.moverScenarios.map((m) =>
         m.id === scenarioId ? { ...m, ...patch } : m
       ),
-      toastMessage: `Updated Mover scenario "${sc.scenario}" (${patch.recalculationMode ?? sc.recalculationMode}).`,
+      toastMessage: `Updated Mover scenario "${patch.scenario ?? sc.scenario}".`,
       auditLog: [
         {
           id: `aud-${Date.now()}`,
@@ -6418,11 +6601,58 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
           actor: 'Identity Change Engine',
           processTag: sc.code,
           tone: 'sky',
-          action: `Updated Mover change scenario "${sc.scenario}" recalculation behaviour`,
-          target: sc.attributeWatched,
+          action: `Updated Mover change scenario "${patch.scenario ?? sc.scenario}"`,
+          target: patch.attributeWatched ?? sc.attributeWatched,
         },
         ...s.auditLog,
       ],
+    }));
+  },
+
+  deleteMoverScenario: (scenarioId) => {
+    const sc = get().moverScenarios.find((m) => m.id === scenarioId);
+    if (!sc) return;
+    set((s) => ({
+      moverScenarios: s.moverScenarios.filter((m) => m.id !== scenarioId),
+      toastMessage: `Removed Mover scenario "${sc.scenario}".`,
+    }));
+  },
+
+  addLeaverScenario: (scenario) => {
+    const id = `lv-${Date.now()}`;
+    set((s) => ({
+      leaverScenarios: [...s.leaverScenarios, { ...scenario, id, events30d: 0 }],
+      toastMessage: `Created Leaver scenario "${scenario.name}" (${scenario.steps.length} steps).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Lifecycle Centre',
+          processTag: scenario.code,
+          tone: 'emerald',
+          action: `Created Leaver execution plan "${scenario.name}" (${scenario.scenarioType})`,
+          target: scenario.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  updateLeaverScenario: (scenarioId, patch) => {
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) =>
+        l.id === scenarioId ? { ...l, ...patch } : l
+      ),
+      toastMessage: 'Saved Leaver scenario settings.',
+    }));
+  },
+
+  deleteLeaverScenario: (scenarioId) => {
+    const sc = get().leaverScenarios.find((l) => l.id === scenarioId);
+    if (!sc) return;
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.filter((l) => l.id !== scenarioId),
+      toastMessage: `Deleted Leaver scenario "${sc.name}".`,
     }));
   },
 
@@ -6449,6 +6679,126 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
               ),
             }
           : l
+      ),
+    }));
+  },
+
+  addLeaverStep: (scenarioId, step) => {
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) => {
+        if (l.id !== scenarioId) return l;
+        const nextStep: LeaverExecutionStep = {
+          ...step,
+          id: `ls-${Date.now()}`,
+          order: l.steps.length + 1,
+        };
+        return { ...l, steps: [...l.steps, nextStep] };
+      }),
+      toastMessage: `Added Leaver execution step "${step.title}".`,
+    }));
+  },
+
+  updateLeaverStep: (scenarioId, stepId, patch) => {
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) =>
+        l.id === scenarioId
+          ? {
+              ...l,
+              steps: l.steps.map((st) =>
+                st.id === stepId ? { ...st, ...patch } : st
+              ),
+            }
+          : l
+      ),
+    }));
+  },
+
+  moveLeaverStep: (scenarioId, stepId, direction) => {
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) => {
+        if (l.id !== scenarioId) return l;
+        const idx = l.steps.findIndex((st) => st.id === stepId);
+        const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (idx < 0 || targetIdx < 0 || targetIdx >= l.steps.length) return l;
+        const next = [...l.steps];
+        const [item] = next.splice(idx, 1);
+        next.splice(targetIdx, 0, item);
+        return {
+          ...l,
+          steps: next.map((st, i) => ({ ...st, order: i + 1 })),
+        };
+      }),
+    }));
+  },
+
+  removeLeaverStep: (scenarioId, stepId) => {
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) => {
+        if (l.id !== scenarioId) return l;
+        const remaining = l.steps
+          .filter((st) => st.id !== stepId)
+          .map((st, i) => ({ ...st, order: i + 1 }));
+        return { ...l, steps: remaining };
+      }),
+      toastMessage: 'Removed Leaver execution step.',
+    }));
+  },
+
+  addLifecycleEventRule: (rule) => {
+    const id = `ler-${Date.now()}`;
+    set((s) => ({
+      lifecycleEventRules: [{ ...rule, id }, ...s.lifecycleEventRules],
+      toastMessage: `Created JML Event Rule "${rule.name}" (${rule.triggerEvent}).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: rule.assignedEngine,
+          processTag: rule.code,
+          tone: 'emerald',
+          action: `Configured custom JML event "${rule.triggerEvent}" with ${rule.actions.length} automated actions`,
+          target: rule.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  updateLifecycleEventRule: (ruleId, patch) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId ? { ...r, ...patch } : r
+      ),
+      toastMessage: 'Updated JML Event Rule configuration.',
+    }));
+  },
+
+  deleteLifecycleEventRule: (ruleId) => {
+    const existing = get().lifecycleEventRules.find((r) => r.id === ruleId);
+    if (!existing) return;
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.filter((r) => r.id !== ruleId),
+      toastMessage: `Deleted JML Event Rule "${existing.name}".`,
+    }));
+  },
+
+  addEventRuleAction: (ruleId, actionText) => {
+    const trimmed = actionText.trim();
+    if (!trimmed) return;
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId ? { ...r, actions: [...r.actions, trimmed] } : r
+      ),
+      toastMessage: `Added action to event rule: "${trimmed}".`,
+    }));
+  },
+
+  removeEventRuleAction: (ruleId, index) => {
+    set((s) => ({
+      lifecycleEventRules: s.lifecycleEventRules.map((r) =>
+        r.id === ruleId
+          ? { ...r, actions: r.actions.filter((_, i) => i !== index) }
+          : r
       ),
     }));
   },
@@ -6615,6 +6965,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       policyVersions: INITIAL_POLICY_VERSIONS,
       policyConflicts: INITIAL_POLICY_CONFLICTS,
       rehireDetections: INITIAL_REHIRE_DETECTIONS,
+      lifecycleEventRules: INITIAL_LIFECYCLE_EVENT_RULES,
       auditLog: INITIAL_DEMO_AUDIT,
       selectedPersonId: null,
       toastMessage: 'Reset all IDENTRA proof-of-concept sample data to initial baseline.',

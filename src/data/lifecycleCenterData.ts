@@ -129,6 +129,20 @@ export interface RehireDetectionCase {
   status: 'Detected — Review' | 'Approved (Restored Clean Access)';
 }
 
+export interface LifecycleEventRule {
+  id: string;
+  code: string;
+  name: string;
+  eventCategory: 'Joiner' | 'Mover' | 'Leaver' | 'Rehire' | 'Exception';
+  triggerEvent: string;
+  conditionExpression: string;
+  assignedEngine: 'JML Engine' | 'Policy Engine' | 'Workflow Engine' | 'Provisioning Engine';
+  actions: string[];
+  enabled: boolean;
+  dryRunOnly: boolean;
+  priority: number;
+}
+
 export const INITIAL_JOINER_POLICIES: JoinerPolicyConfig[] = [
   {
     id: 'jp-std-emp',
@@ -675,5 +689,93 @@ export const INITIAL_REHIRE_DETECTIONS: RehireDetectionCase[] = [
     priorCleanRoles: ['Core Workforce M365 E3', 'Engineering GitHub Contributor', 'Jira Delivery User'],
     blockedLegacyPrivileges: ['AWS Prod Breakglass Admin (Requires Fresh JIT Approval)'],
     status: 'Detected — Review',
+  },
+];
+
+export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
+  {
+    id: 'ler-1',
+    code: 'EVT-JML-01',
+    name: 'Pre-Hire Start Date Rescheduled',
+    eventCategory: 'Joiner',
+    triggerEvent: 'HRIS.StartDate.Updated',
+    conditionExpression: 'identity.status == "Pre-Hire" && delta.startDate != null',
+    assignedEngine: 'JML Engine',
+    actions: [
+      'Reschedule AD & Entra ID account enablement date',
+      'Notify hiring manager and IT Service Desk of updated Day-1 date',
+      'Hold birthright license assignment until new start date',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 100,
+  },
+  {
+    id: 'ler-2',
+    code: 'EVT-JML-02',
+    name: 'Contractor Expiry 7-Day Renewal Alert',
+    eventCategory: 'Leaver',
+    triggerEvent: 'Schedule.ContractEndDate.TMinus7Days',
+    conditionExpression: 'identity.type == "Contractor" && daysUntilExit <= 7',
+    assignedEngine: 'Workflow Engine',
+    actions: [
+      'Dispatch branded renewal/offboarding confirmation email to sponsor',
+      'Pre-stage 6-step Leaver dry-run simulation job',
+      'Escalate to Vendor Governance if unanswered after 48h',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 120,
+  },
+  {
+    id: 'ler-3',
+    code: 'EVT-JML-03',
+    name: 'Manager Terminated — Reassign Direct Reports & Approvals',
+    eventCategory: 'Leaver',
+    triggerEvent: 'JML.Leaver.ManagerOffboarded',
+    conditionExpression: 'identity.directReportsCount > 0 || identity.pendingApprovalsCount > 0',
+    assignedEngine: 'Workflow Engine',
+    actions: [
+      'Re-route pending Access Reviews & Marketplace approvals to Skip-Level Manager',
+      'Transfer OU & Non-Human ID ownership to Department Head',
+      'Flag orphaned direct reports for HRIS manager update',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 150,
+  },
+  {
+    id: 'ler-4',
+    code: 'EVT-JML-04',
+    name: 'Mover Cross-Entity Transfer OU & SoD Gate',
+    eventCategory: 'Mover',
+    triggerEvent: 'HRIS.CompanyOrDepartment.Changed',
+    conditionExpression: 'delta.company != null || delta.department != null',
+    assignedEngine: 'Policy Engine',
+    actions: [
+      'Re-evaluate OU Assignment Policies & stage AD Move-ADObject',
+      'Run SoD pre-check against new + retained roles',
+      'Trigger 7-day access transition grace window before legacy removal',
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 110,
+  },
+  {
+    id: 'ler-5',
+    code: 'EVT-JML-05',
+    name: 'No-Show Hire Auto-Revocation',
+    eventCategory: 'Joiner',
+    triggerEvent: 'HRIS.HireStatus.NoShow',
+    conditionExpression: 'identity.jmlStatus == "Joiner" && hris.hireStatus == "No-Show"',
+    assignedEngine: 'Provisioning Engine',
+    actions: [
+      'Immediately disable pre-created AD & Entra ID accounts',
+      'Reclaim allocated M365 & SaaS license SKUs back to pool',
+      'Move AD account to OU=Disabled,OU=NoShow and close onboarding ticket',
+    ],
+    enabled: true,
+    dryRunOnly: true,
+    priority: 200,
   },
 ];

@@ -14,7 +14,10 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { Tabs } from '@/components/ui/Primitives';
-import { LifecycleConfigTab } from '@/demo/views/LifecycleConfigTab';
+import {
+  LifecycleConfigTab,
+  type LifecycleConfigSubtab,
+} from '@/demo/views/LifecycleConfigTab';
 import { LifecycleInteractiveDiagram } from '@/demo/views/LifecycleInteractiveDiagram';
 import {
   LifecycleExplorerAndMonitoringTab,
@@ -36,9 +39,7 @@ export function LifecycleManagementCenterView() {
   const runPocScenario = useDemoStore((s) => s.runPocScenario);
 
   const [activeTab, setActiveTab] = useState<LifecycleTabId>('overview');
-  const [configSubtab, setConfigSubtab] = useState<
-    'joiners' | 'movers' | 'leavers' | 'policies'
-  >('joiners');
+  const [configSubtab, setConfigSubtab] = useState<LifecycleConfigSubtab>('joiners');
 
   const joinerTotal = joinerPolicies.reduce((s, p) => s + p.matchedJoiners30d, 0);
   const moverTotal = moverScenarios.reduce((s, m) => s + m.events30d, 0);
@@ -49,7 +50,7 @@ export function LifecycleManagementCenterView() {
     (e) => e.status === 'Requires Attention'
   ).length;
 
-  const openConfigSection = (sub: 'joiners' | 'movers' | 'leavers' | 'policies') => {
+  const openConfigSection = (sub: LifecycleConfigSubtab) => {
     setConfigSubtab(sub);
     setActiveTab('configuration');
   };
