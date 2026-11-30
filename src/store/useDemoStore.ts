@@ -96,6 +96,24 @@ import {
   type DemoConnectorConfig,
   type PowerShellOperationKey,
 } from '@/data/connectorCatalogData';
+import {
+  INITIAL_JOINER_POLICIES,
+  INITIAL_LEAVER_SCENARIOS,
+  INITIAL_LIFECYCLE_EXCEPTIONS,
+  INITIAL_LIFECYCLE_WORKFLOWS,
+  INITIAL_MOVER_SCENARIOS,
+  INITIAL_POLICY_CONFLICTS,
+  INITIAL_POLICY_VERSIONS,
+  INITIAL_REHIRE_DETECTIONS,
+  type JoinerPolicyConfig,
+  type LeaverScenarioPolicy,
+  type LifecycleExceptionItem,
+  type LifecycleWorkflowDef,
+  type MoverChangeScenario,
+  type PolicyConflictItem,
+  type PolicyVersionRecord,
+  type RehireDetectionCase,
+} from '@/data/lifecycleCenterData';
 import { useSceneStore } from '@/store/useSceneStore';
 
 function timeNow(): string {
@@ -161,6 +179,14 @@ interface DemoStore {
   schemaObjects: DemoSchemaObject[];
   customWorkflows: DemoCustomWorkflow[];
   configuredConnectors: DemoConnectorConfig[];
+  joinerPolicies: JoinerPolicyConfig[];
+  moverScenarios: MoverChangeScenario[];
+  leaverScenarios: LeaverScenarioPolicy[];
+  lifecycleWorkflows: LifecycleWorkflowDef[];
+  lifecycleExceptions: LifecycleExceptionItem[];
+  policyVersions: PolicyVersionRecord[];
+  policyConflicts: PolicyConflictItem[];
+  rehireDetections: RehireDetectionCase[];
   auditLog: DemoAuditEntry[];
 
   setActiveSection: (section: DemoSectionId) => void;
@@ -481,6 +507,24 @@ interface DemoStore {
   ) => void;
   logSecretRevealAudit: (connectorName: string, secretLabel: string) => void;
 
+  // Lifecycle Management Centre actions
+  toggleJoinerPolicy: (policyId: string) => void;
+  updateJoinerPolicy: (
+    policyId: string,
+    patch: Partial<JoinerPolicyConfig>
+  ) => void;
+  updateMoverScenario: (
+    scenarioId: string,
+    patch: Partial<MoverChangeScenario>
+  ) => void;
+  toggleLeaverScenario: (scenarioId: string) => void;
+  toggleLeaverStep: (scenarioId: string, stepId: string) => void;
+  toggleLifecycleWorkflow: (workflowId: string) => void;
+  replayLifecycleException: (exceptionId: string) => void;
+  resolveLifecyclePolicyConflict: (conflictId: string) => void;
+  restoreLifecyclePolicyVersion: (versionId: string) => void;
+  approveRehireMatch: (rehireId: string) => void;
+
   resetAllDemoData: () => void;
 }
 
@@ -528,6 +572,14 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   schemaObjects: INITIAL_SCHEMA_OBJECTS,
   customWorkflows: INITIAL_CUSTOM_WORKFLOWS,
   configuredConnectors: INITIAL_CONFIGURED_CONNECTORS,
+  joinerPolicies: INITIAL_JOINER_POLICIES,
+  moverScenarios: INITIAL_MOVER_SCENARIOS,
+  leaverScenarios: INITIAL_LEAVER_SCENARIOS,
+  lifecycleWorkflows: INITIAL_LIFECYCLE_WORKFLOWS,
+  lifecycleExceptions: INITIAL_LIFECYCLE_EXCEPTIONS,
+  policyVersions: INITIAL_POLICY_VERSIONS,
+  policyConflicts: INITIAL_POLICY_CONFLICTS,
+  rehireDetections: INITIAL_REHIRE_DETECTIONS,
   auditLog: INITIAL_DEMO_AUDIT,
 
   setActiveSection: (section) => set({ activeSection: section }),
@@ -6316,6 +6368,206 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     }));
   },
 
+  toggleJoinerPolicy: (policyId) => {
+    const pol = get().joinerPolicies.find((p) => p.id === policyId);
+    if (!pol) return;
+    const next = !pol.enabled;
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId ? { ...p, enabled: next } : p
+      ),
+      toastMessage: `${next ? 'Enabled' : 'Paused'} Joiner policy "${pol.name}".`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Lifecycle Centre',
+          processTag: pol.code,
+          tone: next ? 'emerald' : 'amber',
+          action: `${next ? 'Enabled' : 'Disabled'} Joiner policy "${pol.name}"`,
+          target: pol.name,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  updateJoinerPolicy: (policyId, patch) => {
+    const pol = get().joinerPolicies.find((p) => p.id === policyId);
+    if (!pol) return;
+    set((s) => ({
+      joinerPolicies: s.joinerPolicies.map((p) =>
+        p.id === policyId ? { ...p, ...patch } : p
+      ),
+      toastMessage: `Updated Joiner configuration for "${pol.name}".`,
+    }));
+  },
+
+  updateMoverScenario: (scenarioId, patch) => {
+    const sc = get().moverScenarios.find((m) => m.id === scenarioId);
+    if (!sc) return;
+    set((s) => ({
+      moverScenarios: s.moverScenarios.map((m) =>
+        m.id === scenarioId ? { ...m, ...patch } : m
+      ),
+      toastMessage: `Updated Mover scenario "${sc.scenario}" (${patch.recalculationMode ?? sc.recalculationMode}).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Identity Change Engine',
+          processTag: sc.code,
+          tone: 'sky',
+          action: `Updated Mover change scenario "${sc.scenario}" recalculation behaviour`,
+          target: sc.attributeWatched,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  toggleLeaverScenario: (scenarioId) => {
+    const sc = get().leaverScenarios.find((l) => l.id === scenarioId);
+    if (!sc) return;
+    const next = !sc.enabled;
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) =>
+        l.id === scenarioId ? { ...l, enabled: next } : l
+      ),
+      toastMessage: `${next ? 'Enabled' : 'Disabled'} Leaver scenario "${sc.name}".`,
+    }));
+  },
+
+  toggleLeaverStep: (scenarioId, stepId) => {
+    set((s) => ({
+      leaverScenarios: s.leaverScenarios.map((l) =>
+        l.id === scenarioId
+          ? {
+              ...l,
+              steps: l.steps.map((st) =>
+                st.id === stepId ? { ...st, enabled: !st.enabled } : st
+              ),
+            }
+          : l
+      ),
+    }));
+  },
+
+  toggleLifecycleWorkflow: (workflowId) => {
+    const wf = get().lifecycleWorkflows.find((w) => w.id === workflowId);
+    if (!wf) return;
+    const next = !wf.active;
+    set((s) => ({
+      lifecycleWorkflows: s.lifecycleWorkflows.map((w) =>
+        w.id === workflowId ? { ...w, active: next } : w
+      ),
+      toastMessage: `${next ? 'Activated' : 'Deactivated'} workflow "${wf.name}".`,
+    }));
+  },
+
+  replayLifecycleException: (exceptionId) => {
+    const exc = get().lifecycleExceptions.find((e) => e.id === exceptionId);
+    if (!exc) return;
+    const stamp = timeNow();
+    set((s) => ({
+      lifecycleExceptions: s.lifecycleExceptions.map((e) =>
+        e.id === exceptionId
+          ? {
+              ...e,
+              retryCount: e.retryCount + 1,
+              status: 'Replayed & Resolved',
+            }
+          : e
+      ),
+      toastMessage: `Replayed ${exc.eventCode} for ${exc.identityName} on ${exc.targetSystem} — Succeeded.`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: exc.engine,
+          processTag: exc.eventCode,
+          tone: 'emerald',
+          action: `Replayed failed ${exc.category} lifecycle event (${exc.failedStep}) and verified target parity`,
+          target: `${exc.identityName} · ${exc.targetSystem}`,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  resolveLifecyclePolicyConflict: (conflictId) => {
+    const conf = get().policyConflicts.find((c) => c.id === conflictId);
+    if (!conf) return;
+    set((s) => ({
+      policyConflicts: s.policyConflicts.map((c) =>
+        c.id === conflictId ? { ...c, resolved: true } : c
+      ),
+      toastMessage: `Resolved policy conflict ${conf.code} (${conf.suggestedResolution}).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Policy Engine',
+          processTag: conf.code,
+          tone: 'emerald',
+          action: `Applied conflict resolution between "${conf.policyA}" and "${conf.policyB}"`,
+          target: `${conf.affectedIdentities} affected identities`,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  restoreLifecyclePolicyVersion: (versionId) => {
+    const ver = get().policyVersions.find((v) => v.id === versionId);
+    if (!ver) return;
+    set((s) => ({
+      policyVersions: s.policyVersions.map((v) =>
+        v.policyCode === ver.policyCode
+          ? { ...v, isCurrent: v.id === versionId }
+          : v
+      ),
+      toastMessage: `Restored ${ver.policyName} to ${ver.version}.`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Policy Versioning',
+          processTag: ver.policyCode,
+          tone: 'sky',
+          action: `Restored lifecycle policy "${ver.policyName}" to version ${ver.version}`,
+          target: ver.policyName,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  approveRehireMatch: (rehireId) => {
+    const reh = get().rehireDetections.find((r) => r.id === rehireId);
+    if (!reh) return;
+    set((s) => ({
+      rehireDetections: s.rehireDetections.map((r) =>
+        r.id === rehireId
+          ? { ...r, status: 'Approved (Restored Clean Access)' }
+          : r
+      ),
+      toastMessage: `Approved Rehire restoration for ${reh.identityName} (${reh.priorCleanRoles.length} clean roles restored; legacy admin blocked).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'JML Engine · Rehire Detection',
+          processTag: 'JML-REHIRE',
+          tone: 'emerald',
+          action: `Linked returning employee ${reh.priorEmployeeNumber} → ${reh.newEmployeeNumber} and restored baseline access`,
+          target: reh.identityName,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
   resetAllDemoData: () => {
     useSceneStore.getState().resetDashboardDemo();
     set({
@@ -6355,6 +6607,14 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       schemaObjects: INITIAL_SCHEMA_OBJECTS,
       customWorkflows: INITIAL_CUSTOM_WORKFLOWS,
       configuredConnectors: INITIAL_CONFIGURED_CONNECTORS,
+      joinerPolicies: INITIAL_JOINER_POLICIES,
+      moverScenarios: INITIAL_MOVER_SCENARIOS,
+      leaverScenarios: INITIAL_LEAVER_SCENARIOS,
+      lifecycleWorkflows: INITIAL_LIFECYCLE_WORKFLOWS,
+      lifecycleExceptions: INITIAL_LIFECYCLE_EXCEPTIONS,
+      policyVersions: INITIAL_POLICY_VERSIONS,
+      policyConflicts: INITIAL_POLICY_CONFLICTS,
+      rehireDetections: INITIAL_REHIRE_DETECTIONS,
       auditLog: INITIAL_DEMO_AUDIT,
       selectedPersonId: null,
       toastMessage: 'Reset all IDENTRA proof-of-concept sample data to initial baseline.',

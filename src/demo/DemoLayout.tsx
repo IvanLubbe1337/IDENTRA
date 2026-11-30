@@ -66,9 +66,9 @@ import { AdStructuralGovernanceView } from '@/demo/views/AdStructuralGovernanceV
 import { ReportingView } from '@/demo/views/ReportingView';
 import {
   AuditLogView,
-  LifecycleView,
   WorkflowsView,
 } from '@/demo/views/AutomationViews';
+import { LifecycleManagementCenterView } from '@/demo/views/LifecycleManagementCenterView';
 import { OnboardingView } from '@/demo/views/OnboardingView';
 import { ProvisioningEngineView } from '@/demo/views/ProvisioningEngineView';
 import { ImportsView } from '@/demo/views/ImportsView';
@@ -102,6 +102,14 @@ const SIDEBAR_NAV: NavGroup[] = [
     ],
   },
   {
+    group: 'LIFECYCLE',
+    items: [
+      { id: 'lifecycle', label: 'Lifecycle Management', icon: RefreshCw },
+      { id: 'onboarding', label: 'Guided Onboarding', icon: UserPlus },
+      { id: 'workflows', label: 'Workflows', icon: GitBranch },
+    ],
+  },
+  {
     group: 'ACCESS',
     items: [
       { id: 'access-marketplace', label: 'Access Marketplace', icon: ShoppingBag },
@@ -122,14 +130,6 @@ const SIDEBAR_NAV: NavGroup[] = [
       { id: 'policies-sod', label: 'Policies & SoD', icon: ShieldAlert },
       { id: 'compliance', label: 'Compliance', icon: FileCheck2 },
       { id: 'reporting', label: 'Reporting', icon: BarChart3 },
-    ],
-  },
-  {
-    group: 'AUTOMATION',
-    items: [
-      { id: 'onboarding', label: 'Onboarding', icon: UserPlus },
-      { id: 'lifecycle', label: 'Lifecycle', icon: RefreshCw },
-      { id: 'workflows', label: 'Workflows', icon: GitBranch },
     ],
   },
   {
@@ -229,6 +229,9 @@ export function DemoLayout() {
   const predictedLeaversCount = useDemoStore(
     (s) => s.predictedLeavers.filter((l) => l.status !== 'Offboarded').length
   );
+  const openLifecycleExceptions = useDemoStore(
+    (s) => s.lifecycleExceptions.filter((e) => e.status === 'Requires Attention').length
+  );
   const adOuAttentionCount = useDemoStore(
     (s) =>
       s.adOus.filter((o) => o.governanceState !== 'Managed').length +
@@ -249,7 +252,9 @@ export function DemoLayout() {
     if (id === 'my-tasks' && totalMyTasksCount > 0) return totalMyTasksCount;
     if (id === 'orphan-adoption' && orphanedAccounts > 0) return orphanedAccounts;
     if (id === 'onboarding' && pendingOnboarding > 0) return pendingOnboarding;
-    if (id === 'lifecycle' && predictedLeaversCount > 0) return predictedLeaversCount;
+    if (id === 'lifecycle' && predictedLeaversCount + openLifecycleExceptions > 0) {
+      return openLifecycleExceptions || predictedLeaversCount;
+    }
     if (id === 'role-mining' && miningOutliersCount > 0) return miningOutliersCount;
     if (id === 'licenses' && licenseOverrunCount > 0) return licenseOverrunCount;
     if (id === 'governance-assurance' && assuranceViolations > 0) return assuranceViolations;
@@ -305,7 +310,7 @@ export function DemoLayout() {
       case 'onboarding':
         return <OnboardingView />;
       case 'lifecycle':
-        return <LifecycleView />;
+        return <LifecycleManagementCenterView />;
       case 'workflows':
         return <WorkflowsView />;
       case 'provisioning-engine':
