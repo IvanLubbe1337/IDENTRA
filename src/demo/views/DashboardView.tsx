@@ -58,7 +58,7 @@ function Sparkline({ color, path }: { color: string; path: string }) {
 function InteractiveEcosystemPanel() {
   const setActiveSection = useDemoStore((s) => s.setActiveSection);
   const peopleCount = useDemoStore((s) => 6726 + s.people.length);
-  const nhCount = useDemoStore((s) => 1098 + s.nonHumans.length);
+  const nhCount = useDemoStore((s) => 1098 + s.nonHumans.length + s.computers.length);
   const appCount = useDemoStore((s) => 120 + s.applications.length);
   const roleCount = useDemoStore((s) => 731 + s.roles.length);
   const driftCount = useDemoStore(

@@ -412,9 +412,11 @@ export function PeopleView() {
 
 export function NonHumanView() {
   const nonHumans = useDemoStore((s) => s.nonHumans);
+  const computers = useDemoStore((s) => s.computers);
   const searchQuery = useDemoStore((s) => s.searchQuery);
   const rotateNonHumanSecret = useDemoStore((s) => s.rotateNonHumanSecret);
   const remediateNonHumanDrift = useDemoStore((s) => s.remediateNonHumanDrift);
+  const setActiveSection = useDemoStore((s) => s.setActiveSection);
 
   const filtered = nonHumans.filter(
     (item) =>
@@ -431,8 +433,27 @@ export function NonHumanView() {
           Non-Human Identities &amp; AI Agents
         </h1>
         <p className="text-sm text-slate-500">
-          1,284 service accounts, autonomous AI agents, and API tokens governed with human ownership and credential rotation.
+          1,284 service accounts, autonomous AI agents, API tokens, and Machine / Computer Identities governed with accountable human ownership and credential rotation.
         </p>
+      </div>
+
+      {/* Computer / Machine Identities NHI Sub-Class Cross-Link Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200/80 bg-sky-50/40 px-4 py-3 text-xs">
+        <div>
+          <div className="font-heading font-bold text-[#0F172A]">
+            Computer / Machine Identities (NHI Sub-Class) — {computers.length} Managed Endpoints
+          </div>
+          <p className="mt-0.5 text-slate-600">
+            Active Directory &amp; Entra ID computer accounts (<code>SRV-*$</code>, <code>WKS-*$</code>) are classified as Machine NHIs with dedicated ownership, AD group, Windows LAPS, and Local Administrator governance.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setActiveSection('computers')}
+          className="cursor-pointer rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0EA5E9]"
+        >
+          Open Computers &amp; Endpoints ({computers.length}) →
+        </button>
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

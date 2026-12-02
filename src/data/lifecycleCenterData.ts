@@ -133,6 +133,7 @@ export type EventActionCategory =
   | 'JML'
   | 'Entitlement'
   | 'AD OU'
+  | 'Computer / Endpoint'
   | 'License'
   | 'Access Review'
   | 'Non-Human / AI'
@@ -146,6 +147,7 @@ export type EventTargetObject =
   | 'Entitlement'
   | 'Target Account'
   | 'Active Directory OU'
+  | 'Computer Identity'
   | 'License SKU'
   | 'Non-Human ID'
   | 'Business Role';
@@ -449,6 +451,19 @@ export const EVENT_OBJECT_PROPERTIES: Record<EventTargetObject, string[]> = {
     'riskScore',
     'containsPrivilegedAccounts',
     'namingCompliant',
+  ],
+  'Computer Identity': [
+    'hostname',
+    'samAccountName',
+    'computerKind',
+    'businessOwner',
+    'technicalCustodian',
+    'status',
+    'lapsEnabled',
+    'bitLockerEncrypted',
+    'daysInactive',
+    'riskScore',
+    'localAdminDriftCount',
   ],
   'License SKU': [
     'skuCode',
@@ -1617,6 +1632,101 @@ export const INITIAL_LIFECYCLE_EVENT_RULES: LifecycleEventRule[] = [
     enabled: true,
     dryRunOnly: false,
     priority: 180,
+  },
+  {
+    id: 'ler-11',
+    code: 'EVT-CMP-01',
+    name: 'Standing Local Admin Drift Detected on Production Server',
+    eventCategory: 'Computer / Endpoint',
+    triggerKind: 'Create',
+    triggerEvent: 'Import.Computer.StandingLocalAdminDetected',
+    targetObject: 'Computer Identity',
+    jmlTieIn: 'All JML',
+    propertyFilters: [
+      { id: 'pf-11a', property: 'localAdminDriftCount', operator: 'greater_than', value: '0' },
+    ],
+    entitlementScope: {
+      enabled: true,
+      entitlementName: 'Any Entitlement',
+      reconciliationMode: 'Unreconciled (Direct Drift) Only',
+    },
+    conditionExpression: 'computer.localAdmins.any(la => la.grantMethod == "Standing Direct (Drift)")',
+    assignedEngine: 'Provisioning Engine',
+    attributeMutations: [
+      {
+        id: 'mut-11a',
+        targetObject: 'Triggering Object',
+        property: 'riskScore',
+        operation: 'Increment',
+        value: '+30',
+      },
+    ],
+    actions: [
+      'Raise GA-CTRL-09 / SOD-CMP-001 violation & revoke standing Local Admin',
+      'Trigger immediate Windows LAPS password rotation',
+    ],
+    orchestratedActions: [
+      {
+        id: 'oa-11a',
+        actionType: 'revoke-entitlement',
+        engine: 'Provisioning Engine',
+        targetRef: 'Local Administrators (Standing Drift)',
+        parameters: 'enforceLapsJit=true, rotateLapsImmediate=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+      {
+        id: 'oa-11b',
+        actionType: 'send-email-notification',
+        engine: 'Workflow Engine',
+        targetRef: 'Computer Owner + SecOps',
+        parameters: 'template=LocalAdminDriftAlert, priority=Critical',
+        onFailure: 'Continue & Log',
+      },
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 195,
+  },
+  {
+    id: 'ler-12',
+    code: 'EVT-CMP-02',
+    name: 'Computer Business Owner Offboarded — Reassign Endpoint Ownership',
+    eventCategory: 'Computer / Endpoint',
+    triggerKind: 'Update',
+    triggerEvent: 'JML.Leaver.ComputerOwnerTerminated',
+    targetObject: 'Computer Identity',
+    jmlTieIn: 'Leaver',
+    propertyFilters: [
+      { id: 'pf-12a', property: 'status', operator: 'equals', value: 'Active' },
+    ],
+    conditionExpression: 'computer.businessOwner.jmlStatus == "Deactivated"',
+    assignedEngine: 'Workflow Engine',
+    attributeMutations: [
+      {
+        id: 'mut-12a',
+        targetObject: 'Triggering Object',
+        property: 'businessOwner',
+        operation: 'Set Value',
+        value: '${leaver.manager}',
+      },
+    ],
+    actions: [
+      'Transfer Computer Identity ownership to departing owner’s manager',
+      'Schedule 14-day endpoint retention / reclaim review',
+    ],
+    orchestratedActions: [
+      {
+        id: 'oa-12a',
+        actionType: 'reassign-ownership',
+        engine: 'Policy Engine',
+        targetRef: 'Skip-Level Manager / Department Head',
+        parameters: 'includeComputers=true, includeWorkstations=true',
+        onFailure: 'Halt & Raise Exception',
+      },
+    ],
+    enabled: true,
+    dryRunOnly: false,
+    priority: 145,
   },
 ];
 

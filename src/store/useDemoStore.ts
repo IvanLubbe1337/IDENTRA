@@ -120,6 +120,11 @@ import {
   type PolicyVersionRecord,
   type RehireDetectionCase,
 } from '@/data/lifecycleCenterData';
+import {
+  INITIAL_DEMO_COMPUTERS,
+  NHI_AND_COMPUTER_MARKETPLACE_ITEMS,
+  type DemoComputerObject,
+} from '@/data/computerManagementData';
 import { useSceneStore } from '@/store/useSceneStore';
 
 function timeNow(): string {
@@ -140,6 +145,7 @@ interface DemoStore {
     | 'governance-assurance'
     | 'licenses'
     | 'ad-structure'
+    | 'computers'
     | 'lifecycle-adoptions'
     | 'role-mining-ops'
     | 'identity-changes'
@@ -151,6 +157,7 @@ interface DemoStore {
 
   people: DemoPerson[];
   nonHumans: DemoNonHuman[];
+  computers: DemoComputerObject[];
   applications: DemoApplication[];
   entitlements: DemoEntitlement[];
   roles: DemoRole[];
@@ -238,6 +245,9 @@ interface DemoStore {
   // Access Marketplace, Escalation & Leave Delegation actions
   submitAccessRequest: (input: {
     targetPersonId: string;
+    targetIdentityKind?: 'Person' | 'Non-Human ID' | 'Computer Identity';
+    targetDisplayName?: string;
+    targetOwnerName?: string;
     primaryContextId: string;
     primaryContextLabel: string;
     selectedAccountId: string;
@@ -596,6 +606,23 @@ interface DemoStore {
   restoreLifecyclePolicyVersion: (versionId: string) => void;
   approveRehireMatch: (rehireId: string) => void;
 
+  // Computer & Endpoint Identity Management actions
+  importComputersFromAd: () => void;
+  assignComputerOwner: (
+    computerId: string,
+    businessOwner: string,
+    technicalCustodian: string
+  ) => void;
+  revokeComputerLocalAdmin: (computerId: string, adminId: string) => void;
+  addComputerGroupMembership: (
+    computerId: string,
+    groupName: string,
+    sensitivity: 'Critical' | 'High' | 'Standard'
+  ) => void;
+  removeComputerGroupMembership: (computerId: string, membershipId: string) => void;
+  rotateComputerLaps: (computerId: string) => void;
+  quarantineComputer: (computerId: string) => void;
+
   resetAllDemoData: () => void;
 }
 
@@ -609,6 +636,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
 
   people: INITIAL_DEMO_PEOPLE,
   nonHumans: INITIAL_DEMO_NON_HUMAN,
+  computers: INITIAL_DEMO_COMPUTERS,
   applications: INITIAL_DEMO_APPS,
   entitlements: INITIAL_DEMO_ENTITLEMENTS,
   roles: INITIAL_DEMO_ROLES,
@@ -1212,14 +1240,28 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   },
 
   submitAccessRequest: (input) => {
+    const targetKind = input.targetIdentityKind ?? 'Person';
     const targetPerson = get().people.find((p) => p.id === input.targetPersonId);
-    const catalogItem = INITIAL_MARKETPLACE_CATALOG.find(
-      (c) => c.id === input.catalogItemId
-    );
-    if (!targetPerson || !catalogItem) return;
+    const catalogItem =
+      INITIAL_MARKETPLACE_CATALOG.find((c) => c.id === input.catalogItemId) ??
+      NHI_AND_COMPUTER_MARKETPLACE_ITEMS.find((c) => c.id === input.catalogItemId);
+    if (!catalogItem) return;
+    if (targetKind === 'Person' && !targetPerson) return;
 
     const currentUser =
-      get().people.find((p) => p.id === CURRENT_DEMO_USER_PERSON_ID) ?? targetPerson;
+      get().people.find((p) => p.id === CURRENT_DEMO_USER_PERSON_ID) ??
+      get().people[0];
+    const resolvedTargetName =
+      targetKind === 'Person'
+        ? targetPerson!.name
+        : input.targetDisplayName ?? input.targetPersonId;
+    const resolvedManagerName =
+      targetKind === 'Person'
+        ? targetPerson!.manager
+        : input.targetOwnerName ?? 'Marcus Bell';
+    const resolvedManagerRef =
+      targetKind === 'Person' ? targetPerson!.managerRefId : 'mgr-marcus';
+
     const delegation = get().leaveDelegation;
     const today = new Date().toISOString().slice(0, 10);
     const stamp = timeNow();
@@ -1229,11 +1271,11 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       (tpl, idx) => {
         const resolvedName =
           tpl.approverName === 'Target Manager'
-            ? targetPerson.manager
+            ? resolvedManagerName
             : tpl.approverName;
         const resolvedRef =
           tpl.approverName === 'Target Manager'
-            ? targetPerson.managerRefId
+            ? resolvedManagerRef
             : tpl.approverRefId;
         const delegatedTo =
           delegation.enabled &&
@@ -1270,8 +1312,9 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       requestCode: reqCode,
       requestedByName: currentUser.name,
       requestedByPersonId: currentUser.id,
-      targetPersonId: targetPerson.id,
-      targetPersonName: targetPerson.name,
+      targetPersonId: input.targetPersonId,
+      targetPersonName: resolvedTargetName,
+      targetIdentityKind: targetKind,
       primaryContextId: input.primaryContextId,
       primaryContextLabel: input.primaryContextLabel,
       selectedAccountId: input.selectedAccountId,
@@ -1309,10 +1352,13 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       greeting: stage1.delegatedTo
         ? `Hi ${stage1.delegatedTo} (Stand-In for ${stage1.approverName}),`
         : `Hi ${stage1.approverName},`,
-      intro: `${currentUser.name} submitted Access Marketplace request ${reqCode} for ${targetPerson.name} targeting account ${input.selectedAccountName} (${input.selectedAccountKind}).`,
+      intro: `${currentUser.name} submitted Access Marketplace request ${reqCode} for ${resolvedTargetName} (${targetKind}) targeting account ${input.selectedAccountName} (${input.selectedAccountKind}).`,
       metadataRows: [
         { label: 'Request Code', value: reqCode, mono: true },
-        { label: 'Target Identity', value: `${targetPerson.name} (${targetPerson.employeeNumber})` },
+        {
+          label: 'Target Identity',
+          value: `${resolvedTargetName} (${targetPerson?.employeeNumber ?? targetKind})`,
+        },
         { label: 'Primary Context', value: input.primaryContextLabel },
         { label: 'Target Account', value: `${input.selectedAccountName} (${input.selectedAccountKind})`, mono: true },
         { label: 'Requested Resource', value: `${catalogItem.name} · ${catalogItem.application}` },
@@ -1344,7 +1390,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
         ? `Stand-In Delegate for ${stage1.approverName}`
         : stage1.approverRole,
       from: `${smtp.fromName} <${smtp.fromEmail}>`,
-      subject: `Approval Needed (${reqCode}): ${catalogItem.name} for ${targetPerson.name}`,
+      subject: `Approval Needed (${reqCode}): ${catalogItem.name} for ${resolvedTargetName}`,
       smtpProvider: `${smtp.host}:${smtp.port} · ${smtp.encryption}`,
       deliveryLatencyMs: 188,
       templateData: tplData,
@@ -1354,7 +1400,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     set((s) => ({
       accessRequests: [newReq, ...s.accessRequests],
       emailNotifications: [approvalEmail, ...s.emailNotifications],
-      toastMessage: `Submitted ${reqCode} for ${targetPerson.name} (${input.selectedAccountKind}) — routed to ${effectiveRecipient}. Track it under My Tasks & Requests.`,
+      toastMessage: `Submitted ${reqCode} for ${resolvedTargetName} (${targetKind}) — routed to ${effectiveRecipient}. Track it under My Tasks & Requests.`,
       auditLog: [
         {
           id: `aud-${Date.now()}`,
@@ -1362,8 +1408,8 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
           actor: currentUser.name,
           processTag: 'MKT-REQ',
           tone: input.sodStatus === 'Clean' ? 'sky' : 'amber',
-          action: `Requested "${catalogItem.name}" on ${input.selectedAccountName} (${reqCode})`,
-          target: targetPerson.name,
+          action: `Requested "${catalogItem.name}" for ${targetKind} on ${input.selectedAccountName} (${reqCode})`,
+          target: resolvedTargetName,
         },
         ...s.auditLog,
       ],
@@ -7073,11 +7119,387 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     }));
   },
 
+  importComputersFromAd: () => {
+    const existingCount = get().computers.length;
+    const stamp = timeNow();
+    const today = new Date().toISOString().slice(0, 10);
+    const newHost = `SRV-BI-DISC0${existingCount + 1}`;
+    const newComp: DemoComputerObject = {
+      id: `cmp-disc-${Date.now()}`,
+      hostname: newHost,
+      samAccountName: `${newHost}$`,
+      identityClassification: 'Computer Identity (NHI · Machine)',
+      objectGuid: `8c21e09a-441b-49d0-90a2-00${existingCount}91f44a201`,
+      distinguishedName: `CN=${newHost},OU=AnalyticsServers,OU=CompanyA,DC=corp,DC=identra,DC=net`,
+      ouShort: 'CompanyA / AnalyticsServers',
+      domain: 'corp.identra.net',
+      computerKind: 'Application Server',
+      osVersion: 'Windows Server 2022 Standard',
+      importSource: 'Active Directory (LDAPS)',
+      businessOwner: null,
+      technicalCustodian: 'David Kalu',
+      department: 'Data & Analytics',
+      status: 'Active',
+      lapsEnabled: true,
+      lapsLastRotated: today,
+      bitLockerEncrypted: true,
+      lastLogon: `${today} ${stamp.slice(0, 5)}`,
+      daysInactive: 0,
+      riskScore: 76,
+      adGroupMemberships: [
+        {
+          id: `cg-disc-${Date.now()}`,
+          groupName: 'SG_BI_Warehouse_Nodes',
+          groupDn: 'CN=SG_BI_Warehouse_Nodes,OU=SecurityGroups,DC=corp,DC=identra,DC=net',
+          source: 'Direct (Unreconciled)',
+          sensitivity: 'High',
+          reconciled: false,
+        },
+      ],
+      localAdmins: [
+        {
+          id: `la-disc-${Date.now()}`,
+          principalName: 'CORP\\svc_bi_deploy',
+          principalType: 'Non-Human / Service Account',
+          grantMethod: 'Standing Direct (Drift)',
+          grantedAt: today,
+          sodViolation: 'Standing Service Account Local Admin detected on newly imported server',
+          status: 'Active',
+        },
+      ],
+      sodAlerts: [
+        'GA-CTRL-08: Newly imported Computer Identity has no Business Owner assigned.',
+      ],
+    };
+
+    const runCode = `IMP-${4110 + get().importRuns.length}`;
+    const newImport: DemoImportRun = {
+      id: `imp-cmp-${Date.now()}`,
+      runCode,
+      system: 'Active Directory',
+      connector: 'LDAPS + PowerShell Computer & Local Admin Scan',
+      mode: 'Manual Delta',
+      triggeredAt: `${today} ${stamp}`,
+      completedAt: `${today} ${stamp}`,
+      duration: '14.2s',
+      status: 'Completed with Warnings',
+      recordsRead: get().computers.length + 1,
+      created: 1,
+      updated: 2,
+      warnings: 2,
+      errors: 0,
+      stages: [
+        { stage: '1. LDAPS Computer Discovery', duration: '4.1s', status: 'Passed', detail: `Discovered new Computer Identity ${newHost}$ (objectGUID correlated)` },
+        { stage: '2. Owner & Group Resolution', duration: '4.8s', status: 'Warning', detail: `${newHost}$ has managedBy = null (flagged under GA-CTRL-08)` },
+        { stage: '3. Local Admin & LAPS Scan', duration: '5.3s', status: 'Warning', detail: `Detected standing local admin CORP\\svc_bi_deploy on ${newHost}$` },
+      ],
+    };
+
+    set((s) => ({
+      computers: [newComp, ...s.computers],
+      importRuns: [newImport, ...s.importRuns],
+      toastMessage: `Imported ${newHost}$ via ${runCode} (groups, owner check & local admins scanned).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'AD Computer Discovery',
+          processTag: runCode,
+          tone: 'sky',
+          action: `Imported Computer Identity ${newHost}$ with group memberships & local admin scan`,
+          target: `${newHost}$`,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  assignComputerOwner: (computerId, businessOwner, technicalCustodian) => {
+    const comp = get().computers.find((c) => c.id === computerId);
+    if (!comp) return;
+    set((s) => ({
+      computers: s.computers.map((c) =>
+        c.id === computerId
+          ? {
+              ...c,
+              businessOwner: businessOwner.trim() || c.businessOwner,
+              technicalCustodian: technicalCustodian.trim() || c.technicalCustodian,
+              riskScore: Math.max(12, c.riskScore - 28),
+              sodAlerts: c.sodAlerts.filter((a) => !a.includes('GA-CTRL-08') && !a.includes('Owner')),
+            }
+          : c
+      ),
+      governanceControls: s.governanceControls.map((ctrl) =>
+        ctrl.id === 'ga-cmp-owner'
+          ? {
+              ...ctrl,
+              violations: ctrl.violations.map((v) =>
+                v.objectName.includes(comp.samAccountName)
+                  ? {
+                      ...v,
+                      resolved: true,
+                      remediationOutcome: `Assigned Business Owner (${businessOwner}) & Custodian (${technicalCustodian})`,
+                    }
+                  : v
+              ),
+            }
+          : ctrl
+      ),
+      toastMessage: `Assigned owner ${businessOwner} to Computer Identity ${comp.samAccountName}.`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Computer Governance',
+          processTag: 'GA-CTRL-08',
+          tone: 'emerald',
+          action: `Assigned Business Owner "${businessOwner}" & Custodian "${technicalCustodian}"`,
+          target: comp.samAccountName,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  revokeComputerLocalAdmin: (computerId, adminId) => {
+    const comp = get().computers.find((c) => c.id === computerId);
+    const entry = comp?.localAdmins.find((la) => la.id === adminId);
+    if (!comp || !entry) return;
+    const stamp = timeNow();
+    const jobCode = `PRV-${9056 + get().provisioningJobs.length}`;
+    const newJob: DemoProvisioningJob = {
+      id: `job-la-${Date.now()}`,
+      jobCode,
+      identity: `${comp.samAccountName} (Computer Identity)`,
+      identityEmail: comp.businessOwner
+        ? `${comp.businessOwner.toLowerCase().replace(/\s+/g, '.')}@identra.io`
+        : 'secops@identra.io',
+      entitlementOrRole: `Local Administrators · Revoke ${entry.principalName}`,
+      application: 'Active Directory',
+      operation: 'Delete',
+      status: 'Completed',
+      triggeredBy: 'GA-CTRL-09 / Computer Local Admin Remediation',
+      timestamp: stamp,
+      durationMs: 214,
+      mappings: [
+        {
+          attribute: 'localGroup.Administrators',
+          before: `${entry.principalName} (${entry.grantMethod})`,
+          after: null,
+          rule: 'SOD-CMP-001.RevokeStandingAdmin',
+        },
+        {
+          attribute: 'lapsCredential',
+          before: comp.lapsLastRotated,
+          after: 'Auto-Rotated',
+          rule: 'AD.LAPS.PostRevokeRotate',
+        },
+      ],
+    };
+
+    set((s) => ({
+      computers: s.computers.map((c) =>
+        c.id === computerId
+          ? {
+              ...c,
+              riskScore: Math.max(15, c.riskScore - 35),
+              lapsEnabled: true,
+              lapsLastRotated: new Date().toISOString().slice(0, 10),
+              localAdmins: c.localAdmins.map((la) =>
+                la.id === adminId ? { ...la, status: 'Revoked' } : la
+              ),
+              sodAlerts: c.sodAlerts.filter((a) => !a.includes('SOD-CMP-001') && !a.includes('Local Admin')),
+            }
+          : c
+      ),
+      provisioningJobs: [newJob, ...s.provisioningJobs],
+      governanceControls: s.governanceControls.map((ctrl) =>
+        ctrl.id === 'ga-cmp-localadmin'
+          ? {
+              ...ctrl,
+              violations: ctrl.violations.map((v) =>
+                v.objectName.includes(comp.samAccountName)
+                  ? {
+                      ...v,
+                      resolved: true,
+                      remediationOutcome: `Revoked ${entry.principalName} via ${jobCode} & rotated LAPS`,
+                    }
+                  : v
+              ),
+            }
+          : ctrl
+      ),
+      policies: s.policies.map((p) =>
+        p.code === 'SOD-CMP-001' && p.violations > 0
+          ? { ...p, violations: p.violations - 1 }
+          : p
+      ),
+      toastMessage: `Revoked Local Admin ${entry.principalName} on ${comp.samAccountName} (${jobCode}) & rotated LAPS.`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'Provisioning Engine',
+          processTag: jobCode,
+          tone: 'emerald',
+          action: `Revoked standing Local Admin "${entry.principalName}" & rotated Windows LAPS`,
+          target: comp.samAccountName,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  addComputerGroupMembership: (computerId, groupName, sensitivity) => {
+    const comp = get().computers.find((c) => c.id === computerId);
+    const trimmed = groupName.trim();
+    if (!comp || !trimmed) return;
+    const stamp = timeNow();
+    const jobCode = `PRV-${9056 + get().provisioningJobs.length}`;
+    set((s) => ({
+      computers: s.computers.map((c) =>
+        c.id === computerId
+          ? {
+              ...c,
+              adGroupMemberships: [
+                ...c.adGroupMemberships,
+                {
+                  id: `cg-${Date.now()}`,
+                  groupName: trimmed,
+                  groupDn: `CN=${trimmed},OU=SecurityGroups,DC=corp,DC=identra,DC=net`,
+                  source: 'Access Request',
+                  sensitivity,
+                  reconciled: true,
+                },
+              ],
+            }
+          : c
+      ),
+      provisioningJobs: [
+        {
+          id: `job-cg-${Date.now()}`,
+          jobCode,
+          identity: `${comp.samAccountName} (Computer Identity)`,
+          identityEmail: 'infra@identra.io',
+          entitlementOrRole: `AD Computer Group · ${trimmed}`,
+          application: 'Active Directory',
+          operation: 'Update',
+          status: 'Completed',
+          triggeredBy: 'Computer Group Management',
+          timestamp: stamp,
+          durationMs: 162,
+          mappings: [
+            { attribute: 'memberOf', before: null, after: trimmed, rule: 'AD.Computer.AddGroup' },
+          ],
+        },
+        ...s.provisioningJobs,
+      ],
+      toastMessage: `Added ${comp.samAccountName} to AD Group ${trimmed} (${jobCode}).`,
+    }));
+  },
+
+  removeComputerGroupMembership: (computerId, membershipId) => {
+    const comp = get().computers.find((c) => c.id === computerId);
+    const grp = comp?.adGroupMemberships.find((g) => g.id === membershipId);
+    if (!comp || !grp) return;
+    set((s) => ({
+      computers: s.computers.map((c) =>
+        c.id === computerId
+          ? {
+              ...c,
+              adGroupMemberships: c.adGroupMemberships.filter((g) => g.id !== membershipId),
+            }
+          : c
+      ),
+      toastMessage: `Removed ${comp.samAccountName} from ${grp.groupName}.`,
+    }));
+  },
+
+  rotateComputerLaps: (computerId) => {
+    const comp = get().computers.find((c) => c.id === computerId);
+    if (!comp) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const stamp = timeNow();
+    const jobCode = `PRV-${9056 + get().provisioningJobs.length}`;
+    set((s) => ({
+      computers: s.computers.map((c) =>
+        c.id === computerId
+          ? {
+              ...c,
+              lapsEnabled: true,
+              lapsLastRotated: `${today} ${stamp.slice(0, 5)}`,
+              riskScore: Math.max(10, c.riskScore - 15),
+            }
+          : c
+      ),
+      provisioningJobs: [
+        {
+          id: `job-laps-${Date.now()}`,
+          jobCode,
+          identity: `${comp.samAccountName} (Computer Identity)`,
+          identityEmail: 'infra@identra.io',
+          entitlementOrRole: 'Windows LAPS · Rotate Local Admin Secret',
+          application: 'Microsoft Entra ID',
+          operation: 'Update',
+          status: 'Completed',
+          triggeredBy: 'Manual LAPS Rotation',
+          timestamp: stamp,
+          durationMs: 248,
+          mappings: [
+            { attribute: 'msLAPS-Password', before: '[MASKED]', after: '[MASKED_ROTATED]', rule: 'ENTRA.LAPS.Rotate' },
+          ],
+        },
+        ...s.provisioningJobs,
+      ],
+      toastMessage: `Rotated Windows LAPS credential on ${comp.samAccountName} (${jobCode}).`,
+    }));
+  },
+
+  quarantineComputer: (computerId) => {
+    const comp = get().computers.find((c) => c.id === computerId);
+    if (!comp) return;
+    const stamp = timeNow();
+    set((s) => ({
+      computers: s.computers.map((c) =>
+        c.id === computerId
+          ? {
+              ...c,
+              status: 'Quarantined',
+              ouShort: 'Quarantine / DisabledComputers',
+              distinguishedName: `CN=${c.hostname},OU=Quarantine,OU=DisabledComputers,DC=corp,DC=identra,DC=net`,
+              riskScore: 12,
+              sodAlerts: [],
+              localAdmins: c.localAdmins.map((la) => ({ ...la, status: 'Revoked' })),
+            }
+          : c
+      ),
+      policies: s.policies.map((p) =>
+        p.code === 'POL-CMP-002' && p.violations > 0
+          ? { ...p, violations: p.violations - 1 }
+          : p
+      ),
+      toastMessage: `Quarantined ${comp.samAccountName} to OU=Quarantine & revoked all standing Local Admins.`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'Computer Governance',
+          processTag: 'POL-CMP-002',
+          tone: 'amber',
+          action: `Moved Computer Identity to Quarantine OU & stripped Local Admins`,
+          target: comp.samAccountName,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
   resetAllDemoData: () => {
     useSceneStore.getState().resetDashboardDemo();
     set({
       people: INITIAL_DEMO_PEOPLE,
       nonHumans: INITIAL_DEMO_NON_HUMAN,
+      computers: INITIAL_DEMO_COMPUTERS,
       applications: INITIAL_DEMO_APPS,
       entitlements: INITIAL_DEMO_ENTITLEMENTS,
       roles: INITIAL_DEMO_ROLES,

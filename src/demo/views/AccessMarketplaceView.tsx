@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  Bot,
   Calendar,
   CheckCircle2,
   GitBranch,
   KeyRound,
   Layers,
+  Monitor,
   Search,
   ShieldAlert,
   ShieldCheck,
@@ -23,7 +25,9 @@ import {
   getPeerAccessRecommendations,
   getSelectableAccountsForPerson,
   type MarketplaceCatalogItem,
+  type PersonSelectableAccount,
 } from '@/data/demoSampleData';
+import { NHI_AND_COMPUTER_MARKETPLACE_ITEMS } from '@/data/computerManagementData';
 import {
   REFERENCE_OBJECTS,
   type ReferenceObject,
@@ -51,15 +55,24 @@ const SENSITIVITY_FILTERS: ('All' | MarketplaceCatalogItem['sensitivity'])[] = [
 
 export function AccessMarketplaceView() {
   const people = useDemoStore((s) => s.people);
+  const nonHumans = useDemoStore((s) => s.nonHumans);
+  const computers = useDemoStore((s) => s.computers);
   const leaveDelegation = useDemoStore((s) => s.leaveDelegation);
   const platformConfig = useDemoStore((s) => s.platformConfig);
   const globalSearch = useDemoStore((s) => s.searchQuery);
   const submitAccessRequest = useDemoStore((s) => s.submitAccessRequest);
   const setActiveSection = useDemoStore((s) => s.setActiveSection);
 
-  // Target Identity (default: yourself -> Priya Nair)
+  // Target Identity Classification (People, Non-Human IDs, or Computer Identities)
+  const [targetKind, setTargetKind] = useState<
+    'Person' | 'Non-Human ID' | 'Computer Identity'
+  >('Person');
   const [targetPersonId, setTargetPersonId] = useState<string>(
     CURRENT_DEMO_USER_PERSON_ID
+  );
+  const [targetNhiId, setTargetNhiId] = useState<string>(nonHumans[0]?.id ?? '');
+  const [targetComputerId, setTargetComputerId] = useState<string>(
+    computers[0]?.id ?? ''
   );
 
   // Catalog Filters
@@ -92,22 +105,100 @@ export function AccessMarketplaceView() {
     [people, targetPersonId]
   );
 
+  const targetNhi = useMemo(
+    () => nonHumans.find((n) => n.id === targetNhiId) ?? nonHumans[0] ?? null,
+    [nonHumans, targetNhiId]
+  );
+
+  const targetComputer = useMemo(
+    () => computers.find((c) => c.id === targetComputerId) ?? computers[0] ?? null,
+    [computers, targetComputerId]
+  );
+
+  const activeTargetDisplayName =
+    targetKind === 'Person'
+      ? targetPerson?.name ?? ''
+      : targetKind === 'Non-Human ID'
+        ? targetNhi?.name ?? ''
+        : targetComputer?.samAccountName ?? '';
+
+  const activeTargetOwnerName =
+    targetKind === 'Person'
+      ? targetPerson?.manager ?? 'Marcus Bell'
+      : targetKind === 'Non-Human ID'
+        ? targetNhi?.owner ?? 'Marcus Bell'
+        : targetComputer?.businessOwner ?? targetComputer?.technicalCustodian ?? 'David Kalu';
+
   const primaryContextId = targetPerson?.contextRefIds[0] ?? 'ctx-sre-jit';
   const primaryContextObj: ReferenceObject | null =
     REFERENCE_OBJECTS[primaryContextId] ?? null;
-  const primaryContextLabel = primaryContextObj
-    ? `${primaryContextObj.code} · ${primaryContextObj.name}`
-    : primaryContextId;
+  const primaryContextLabel =
+    targetKind === 'Person'
+      ? primaryContextObj
+        ? `${primaryContextObj.code} · ${primaryContextObj.name}`
+        : primaryContextId
+      : targetKind === 'Non-Human ID'
+        ? `NHI · ${targetNhi?.kind ?? 'Service Account'} (${targetNhi?.targetSystem ?? 'Enterprise'})`
+        : `MACHINE NHI · ${targetComputer?.computerKind ?? 'Computer'} (${targetComputer?.ouShort ?? 'AD'})`;
 
-  const selectableAccounts = useMemo(
-    () => (targetPerson ? getSelectableAccountsForPerson(targetPerson) : []),
-    [targetPerson]
-  );
+  const selectableAccounts: PersonSelectableAccount[] = useMemo(() => {
+    if (targetKind === 'Person') {
+      return targetPerson ? getSelectableAccountsForPerson(targetPerson) : [];
+    }
+    if (targetKind === 'Non-Human ID' && targetNhi) {
+      return [
+        {
+          id: `acc-nhi-${targetNhi.id}`,
+          accountName: targetNhi.name,
+          accountKind: 'Privileged Admin',
+          directory: targetNhi.targetSystem,
+          description: `${targetNhi.kind} · Owner: ${targetNhi.owner}`,
+        },
+      ];
+    }
+    if (targetKind === 'Computer Identity' && targetComputer) {
+      return [
+        {
+          id: `acc-cmp-${targetComputer.id}`,
+          accountName: targetComputer.samAccountName,
+          accountKind: 'Privileged Admin',
+          directory: targetComputer.domain,
+          description: `${targetComputer.computerKind} · ${targetComputer.osVersion}`,
+        },
+      ];
+    }
+    return [];
+  }, [targetKind, targetPerson, targetNhi, targetComputer]);
 
   const peerRecommendations = useMemo(
-    () => (targetPerson ? getPeerAccessRecommendations(targetPerson) : []),
-    [targetPerson]
+    () =>
+      targetKind === 'Person' && targetPerson
+        ? getPeerAccessRecommendations(targetPerson)
+        : [],
+    [targetKind, targetPerson]
   );
+
+  const combinedCatalog = useMemo(() => {
+    if (targetKind === 'Person') {
+      return [
+        ...INITIAL_MARKETPLACE_CATALOG,
+        ...NHI_AND_COMPUTER_MARKETPLACE_ITEMS.filter((i) =>
+          i.supportedTargetKinds.includes('Person')
+        ),
+      ];
+    }
+    if (targetKind === 'Non-Human ID') {
+      return [
+        ...NHI_AND_COMPUTER_MARKETPLACE_ITEMS.filter((i) =>
+          i.supportedTargetKinds.includes('Non-Human ID')
+        ),
+        ...INITIAL_MARKETPLACE_CATALOG.filter((i) => i.kind === 'Entitlement'),
+      ];
+    }
+    return NHI_AND_COMPUTER_MARKETPLACE_ITEMS.filter((i) =>
+      i.supportedTargetKinds.includes('Computer Identity')
+    );
+  }, [targetKind]);
 
   useEffect(() => {
     if (!requestItem || selectableAccounts.length === 0) return;
@@ -130,30 +221,45 @@ export function AccessMarketplaceView() {
   }, [requestItem, selectableAccounts]);
 
   const uniqueApps = useMemo(
-    () => Array.from(new Set(INITIAL_MARKETPLACE_CATALOG.map((c) => c.application))).sort(),
-    []
+    () => Array.from(new Set(combinedCatalog.map((c) => c.application))).sort(),
+    [combinedCatalog]
   );
 
   const checkSodFor = (item: MarketplaceCatalogItem) => {
-    if (!targetPerson || !item.sodConflictRoles?.length) return null;
-    const matchedRole = targetPerson.roles.find((r) =>
-      item.sodConflictRoles!.some((conflict) =>
-        r.toLowerCase().includes(conflict.toLowerCase())
-      )
-    );
-    if (!matchedRole) return null;
-    return {
-      policyCode: item.sodPolicyCode ?? 'SOX-SOD-402',
-      conflictingRole: matchedRole,
-      reason:
-        item.sodConflictReason ??
-        `Conflicts with existing role "${matchedRole}".`,
-    };
+    if (targetKind === 'Person') {
+      if (!targetPerson || !item.sodConflictRoles?.length) return null;
+      const matchedRole = targetPerson.roles.find((r) =>
+        item.sodConflictRoles!.some((conflict) =>
+          r.toLowerCase().includes(conflict.toLowerCase())
+        )
+      );
+      if (!matchedRole) return null;
+      return {
+        policyCode: item.sodPolicyCode ?? 'SOX-SOD-402',
+        conflictingRole: matchedRole,
+        reason:
+          item.sodConflictReason ??
+          `Conflicts with existing role "${matchedRole}".`,
+      };
+    }
+    if (
+      targetKind === 'Computer Identity' &&
+      targetComputer &&
+      targetComputer.sodAlerts.length > 0 &&
+      item.sensitivity === 'Critical'
+    ) {
+      return {
+        policyCode: 'SOD-CMP-001',
+        conflictingRole: targetComputer.samAccountName,
+        reason: targetComputer.sodAlerts[0],
+      };
+    }
+    return null;
   };
 
   const filteredCatalog = useMemo(() => {
     const needle = `${localSearch} ${globalSearch}`.trim().toLowerCase();
-    return INITIAL_MARKETPLACE_CATALOG.filter((item) => {
+    return combinedCatalog.filter((item) => {
       if (kindFilter !== 'All' && item.kind !== kindFilter) return false;
       if (appFilter !== 'All' && item.application !== appFilter) return false;
       if (sensitivityFilter !== 'All' && item.sensitivity !== sensitivityFilter) return false;
@@ -161,20 +267,22 @@ export function AccessMarketplaceView() {
       const hay = `${item.code} ${item.name} ${item.kind} ${item.application} ${item.category} ${item.description} ${item.ownerName}`.toLowerCase();
       return hay.includes(needle);
     });
-  }, [localSearch, globalSearch, kindFilter, appFilter, sensitivityFilter]);
+  }, [combinedCatalog, localSearch, globalSearch, kindFilter, appFilter, sensitivityFilter]);
 
   const activeRequestSod = requestItem ? checkSodFor(requestItem) : null;
 
   const resolvedApproverSteps = useMemo(() => {
-    if (!requestItem || !targetPerson) return [];
+    if (!requestItem) return [];
     const steps = requestItem.approvalTemplate.map((tpl, idx) => {
       const name =
         tpl.approverName === 'Target Manager'
-          ? targetPerson.manager
+          ? activeTargetOwnerName
           : tpl.approverName;
       const refId =
         tpl.approverName === 'Target Manager'
-          ? targetPerson.managerRefId
+          ? targetKind === 'Person'
+            ? targetPerson?.managerRefId
+            : undefined
           : tpl.approverRefId;
       const delegatedTo =
         leaveDelegation.enabled &&
@@ -266,8 +374,18 @@ export function AccessMarketplaceView() {
       return;
     }
 
+    const resolvedTargetId =
+      targetKind === 'Person'
+        ? targetPerson?.id ?? ''
+        : targetKind === 'Non-Human ID'
+          ? targetNhi?.id ?? ''
+          : targetComputer?.id ?? '';
+
     submitAccessRequest({
-      targetPersonId: targetPerson.id,
+      targetPersonId: resolvedTargetId,
+      targetIdentityKind: targetKind,
+      targetDisplayName: activeTargetDisplayName,
+      targetOwnerName: activeTargetOwnerName,
       primaryContextId,
       primaryContextLabel,
       selectedAccountId: chosenAccount.id,
@@ -313,49 +431,131 @@ export function AccessMarketplaceView() {
         </button>
       </div>
 
-      {/* Request For (Default Yourself) + Primary Context Bar */}
-      {targetPerson && (
-        <div className="flex flex-col justify-between gap-3 rounded-2xl border border-sky-200/80 bg-sky-50/40 p-4 lg:flex-row lg:items-center">
+      {/* Request For (People, Non-Human IDs, OR Computer Identities) + Primary Context Bar */}
+      <div className="space-y-3 rounded-2xl border border-sky-200/80 bg-sky-50/40 p-4">
+        <div className="flex flex-wrap items-center gap-2 border-b border-sky-200/60 pb-3">
+          <span className="font-mono text-[10px] font-bold tracking-wider text-slate-500 uppercase">
+            Target Identity Type:
+          </span>
+          {(
+            [
+              { id: 'Person' as const, label: `People (${people.length})`, icon: Users },
+              { id: 'Non-Human ID' as const, label: `Non-Human IDs / AI (${nonHumans.length})`, icon: Bot },
+              { id: 'Computer Identity' as const, label: `Computer Identities (${computers.length})`, icon: Monitor },
+            ] as const
+          ).map((tk) => {
+            const Icon = tk.icon;
+            return (
+              <button
+                key={tk.id}
+                type="button"
+                onClick={() => {
+                  setTargetKind(tk.id);
+                  setAppFilter('All');
+                  setKindFilter('All');
+                }}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all',
+                  targetKind === tk.id
+                    ? 'border-[#0EA5E9] bg-[#0EA5E9] text-white shadow-xs'
+                    : 'border-slate-200 bg-white text-slate-600 hover:border-sky-300'
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{tk.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
           <div className="flex flex-wrap items-center gap-3">
             <div>
               <label className="block font-mono text-[9px] font-bold tracking-wider text-slate-500 uppercase">
-                Requesting Access For
+                Requesting Access For ({targetKind})
               </label>
-              <select
-                value={targetPerson.id}
-                onChange={(e) => setTargetPersonId(e.target.value)}
-                className="mt-1 rounded-xl border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none"
-              >
-                {people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                    {p.id === CURRENT_DEMO_USER_PERSON_ID ? ' (Yourself)' : ''} — {p.title}
-                  </option>
-                ))}
-              </select>
+              {targetKind === 'Person' && targetPerson && (
+                <select
+                  value={targetPerson.id}
+                  onChange={(e) => setTargetPersonId(e.target.value)}
+                  className="mt-1 rounded-xl border border-sky-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none"
+                >
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                      {p.id === CURRENT_DEMO_USER_PERSON_ID ? ' (Yourself)' : ''} — {p.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {targetKind === 'Non-Human ID' && targetNhi && (
+                <select
+                  value={targetNhi.id}
+                  onChange={(e) => setTargetNhiId(e.target.value)}
+                  className="mt-1 rounded-xl border border-sky-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none"
+                >
+                  {nonHumans.map((nh) => (
+                    <option key={nh.id} value={nh.id}>
+                      {nh.name} ({nh.kind} · Owner: {nh.owner})
+                    </option>
+                  ))}
+                </select>
+              )}
+              {targetKind === 'Computer Identity' && targetComputer && (
+                <select
+                  value={targetComputer.id}
+                  onChange={(e) => setTargetComputerId(e.target.value)}
+                  className="mt-1 rounded-xl border border-sky-200 bg-white px-3 py-1.5 font-mono text-xs font-semibold text-[#0F172A] focus:border-[#0EA5E9] focus:outline-none"
+                >
+                  {computers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.samAccountName} ({c.computerKind} · Owner: {c.businessOwner ?? 'Unowned'})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setInspectPersonId(targetPerson.id)}
-              className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:border-[#0EA5E9]"
-            >
-              <UserCheck className="h-3.5 w-3.5" />
-              <span>Inspect {targetPerson.name}</span>
-              <ArrowUpRight className="h-3 w-3" />
-            </button>
+            {targetKind === 'Person' && targetPerson ? (
+              <button
+                type="button"
+                onClick={() => setInspectPersonId(targetPerson.id)}
+                className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:border-[#0EA5E9]"
+              >
+                <UserCheck className="h-3.5 w-3.5" />
+                <span>Inspect {targetPerson.name}</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSection(
+                    targetKind === 'Non-Human ID' ? 'non-human' : 'computers'
+                  )
+                }
+                className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0284C7] hover:border-[#0EA5E9]"
+              >
+                <span>Open {activeTargetDisplayName}</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <button
               type="button"
-              onClick={() => primaryContextObj && setInspectRefObj(primaryContextObj)}
+              onClick={() =>
+                targetKind === 'Person' &&
+                primaryContextObj &&
+                setInspectRefObj(primaryContextObj)
+              }
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-violet-200 bg-white px-3 py-1.5 text-left transition-colors hover:border-violet-300"
             >
               <Layers className="h-3.5 w-3.5 text-violet-600" />
               <div>
                 <span className="block font-mono text-[9px] font-bold text-violet-600 uppercase">
-                  Primary Context Scope
+                  Primary Context / Classification
                 </span>
                 <span className="font-mono text-[11px] font-semibold text-[#0F172A]">
                   {primaryContextLabel}
@@ -366,16 +566,15 @@ export function AccessMarketplaceView() {
 
             <div className="rounded-xl border border-slate-200 bg-white px-3 py-1.5">
               <span className="block font-mono text-[9px] font-bold text-slate-400 uppercase">
-                Available Accounts
+                Target Account
               </span>
               <span className="font-mono text-[11px] font-semibold text-[#0F172A]">
-                {selectableAccounts.length} account{selectableAccounts.length === 1 ? '' : 's'}{' '}
-                {selectableAccounts.length > 1 ? '(Standard + Admin)' : '(Standard)'}
+                {selectableAccounts[0]?.accountName ?? '—'}
               </span>
             </div>
           </div>
         </div>
-      )}
+      </div>
 
       {/* Peer-Based Access Recommendations for Selected Target Identity */}
       {targetPerson && peerRecommendations.length > 0 && (

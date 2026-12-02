@@ -3,6 +3,7 @@ export type DemoSectionId =
   | 'my-tasks'
   | 'people'
   | 'non-human'
+  | 'computers'
   | 'orphan-adoption'
   | 'applications'
   | 'entitlements'
@@ -2015,9 +2016,82 @@ export const INITIAL_PROVISIONING_JOBS: DemoProvisioningJob[] = [
       { attribute: 'userAccountControl', before: '512', after: '514', rule: 'AD.UAC.ACCOUNTDISABLE' },
     ],
   },
+  {
+    id: 'job-cmp-1',
+    jobCode: 'PRV-9053',
+    identity: 'SRV-SQL-FIN01$ (Computer Identity)',
+    identityEmail: 'elena.vance@identra.io',
+    entitlementOrRole: 'Local Administrators · Revoke Standing Direct Admin (elena.vance)',
+    application: 'Active Directory',
+    operation: 'Delete',
+    status: 'Simulation Mode',
+    triggeredBy: 'GA-CTRL-09 · Standing Local Admin SoD',
+    timestamp: '09:44:12',
+    durationMs: null,
+    mappings: [
+      { attribute: 'localGroup.Administrators', before: 'CORP\\elena.vance (Standing)', after: null, rule: 'SOD-CMP-001.RemoveStandingLocalAdmin' },
+      { attribute: 'lapsEnforcement', before: 'Advisory', after: 'Mandatory JIT 4h', rule: 'SEC.LAPS.ZeroStanding' },
+    ],
+  },
+  {
+    id: 'job-cmp-2',
+    jobCode: 'PRV-9054',
+    identity: 'SRV-APP-PAY02$ (Computer Identity)',
+    identityEmail: 'david.kalu@identra.io',
+    entitlementOrRole: 'AD Computer Group · SG_Payroll_WinRM_Targets',
+    application: 'Active Directory',
+    operation: 'Update',
+    status: 'Completed',
+    triggeredBy: 'Computer Group Policy Sync',
+    timestamp: '09:18:05',
+    durationMs: 184,
+    mappings: [
+      { attribute: 'memberOf', before: 'CN=Domain Computers', after: 'CN=SG_Payroll_WinRM_Targets,OU=SecurityGroups', rule: 'CMP.GroupMembership.Policy' },
+      { attribute: 'ms-Mcs-AdmPwdExpirationTime', before: null, after: '+30d Auto-Rotate', rule: 'AD.LAPS.Enable' },
+    ],
+  },
+  {
+    id: 'job-cmp-3',
+    jobCode: 'PRV-9055',
+    identity: 'WKS-JHB-042$ (Computer Identity)',
+    identityEmail: 'priya.nair@identra.io',
+    entitlementOrRole: 'Windows LAPS · Rotate Local Administrator Password',
+    application: 'Microsoft Entra ID',
+    operation: 'Update',
+    status: 'Completed',
+    triggeredBy: 'JIT Local Admin Expiry (4h)',
+    timestamp: '08:52:40',
+    durationMs: 312,
+    mappings: [
+      { attribute: 'deviceLocalCredential', before: 'LAPS-V1 (Expired)', after: 'LAPS-V2 (Encrypted in Entra)', rule: 'ENTRA.LAPS.PostJitRotate' },
+      { attribute: 'localGroup.Administrators', before: 'CORP\\priya.nair (JIT)', after: 'Removed on Expiry', rule: 'JIT.EPM.AutoRevoke' },
+    ],
+  },
 ];
 
 export const INITIAL_IMPORT_RUNS: DemoImportRun[] = [
+  {
+    id: 'imp-4109',
+    runCode: 'IMP-4109',
+    system: 'Active Directory',
+    connector: 'LDAPS + PowerShell Endpoint Discovery (Computer Objects & Local Admins)',
+    mode: 'Scheduled Delta',
+    triggeredAt: '2026-12-02 09:30:00',
+    completedAt: '2026-12-02 09:31:48',
+    duration: '1m 48s',
+    status: 'Completed with Warnings',
+    recordsRead: 1482,
+    created: 6,
+    updated: 14,
+    warnings: 4,
+    errors: 0,
+    stages: [
+      { stage: '1. LDAPS Computer Object Discovery', duration: '28.4s', status: 'Passed', detail: 'Imported 1,482 Computer Identities (Servers, Workstations, VDI, CI/CD Runners) correlated by objectGUID' },
+      { stage: '2. Computer Group & Owner Resolution', duration: '31.2s', status: 'Warning', detail: 'Mapped managedBy owners & AD group memberships; 2 computer objects lack an accountable Business Owner (GA-CTRL-08)' },
+      { stage: '3. Local Administrators & LAPS Scan', duration: '39.8s', status: 'Warning', detail: 'Detected 3 standing direct Local Administrator drift entries & 2 SoD conflicts (GA-CTRL-09 / SOD-CMP-001)' },
+      { stage: '4. Commit Snapshot', duration: '8.6s', status: 'Passed', detail: 'Published Computer Identities to NHI & Endpoint Catalog and raised Governance Assurance findings' },
+    ],
+  },
   {
     id: 'imp-4108',
     runCode: 'IMP-4108',
@@ -2207,6 +2281,30 @@ export const INITIAL_DEMO_POLICIES: DemoPolicy[] = [
     severity: 'High',
     enforced: true,
     violations: 0,
+  },
+  {
+    id: 'pol-sod-cmp-001',
+    code: 'SOD-CMP-001',
+    name: 'Forbid Business / Contractor Standing Local Admin on Prod Servers',
+    domain: '03 · Business Alignment',
+    description:
+      'Prevents finance application users or external contractors from holding standing Local Administrator privileges on production servers or CI/CD build hosts (enforces Windows LAPS / 4h JIT).',
+    severity: 'Critical',
+    enforced: true,
+    violations: 2,
+    affectedIdentity: 'SRV-SQL-FIN01$ · SRV-K8S-BUILD04$',
+  },
+  {
+    id: 'pol-cmp-002',
+    code: 'POL-CMP-002',
+    name: 'Mandatory Computer Ownership & 90-Day Stale Machine Quarantine',
+    domain: '06 · Non-Human Governance',
+    description:
+      'Every Computer Identity (Machine NHI) must have an active Business Owner & Technical Custodian and be quarantined automatically after 90 days of inactivity.',
+    severity: 'High',
+    enforced: true,
+    violations: 2,
+    affectedIdentity: 'SRV-APP-PAY02$ · WKS-LEGACY-09$',
   },
 ];
 
@@ -3640,7 +3738,14 @@ export type GovernanceControlDomain =
 export interface GovernanceControlViolation {
   id: string;
   objectName: string;
-  objectType: 'Application' | 'Identity' | 'Account' | 'Entitlement' | 'Non-Human ID' | 'Role';
+  objectType:
+    | 'Application'
+    | 'Identity'
+    | 'Account'
+    | 'Entitlement'
+    | 'Non-Human ID'
+    | 'Computer'
+    | 'Role';
   detail: string;
   detectedAt: string;
   suggestedFix: string;
@@ -4029,6 +4134,97 @@ export const INITIAL_GOVERNANCE_CONTROLS: DemoGovernanceControl[] = [
         deletableInTarget: false,
         nonDeletableReason:
           'Protected Tier-0 Break-Glass group (zero standing members by design). Target-system deletion is blocked; approve a Governance Exception instead.',
+      },
+    ],
+  },
+  {
+    id: 'ga-cmp-owner',
+    code: 'GA-CTRL-08',
+    name: 'Computer Object Ownership & Custodian Accountability',
+    description:
+      'Every imported Computer Identity (Server, Workstation, VDI, Runner) must have an active Business Owner and Technical Custodian.',
+    domain: 'Ownership',
+    severity: 'High',
+    preventativeEnabled: true,
+    detectiveEnabled: true,
+    totalEvaluated: 1482,
+    evaluatedUnit: 'computer objects',
+    lastScanAt: '4m ago',
+    preventativeTestExample: {
+      attemptedAction: 'Join new server "SRV-BI-NEW07$" to Active Directory with managedBy = null',
+      blockedMessage:
+        'BLOCKED by GA-CTRL-08: Computer Identity onboarding requires an active Business Owner & Technical Custodian.',
+      allowedMessage:
+        'ALLOWED (Preventative OFF): Computer object admitted without owner — flagged as detective violation.',
+    },
+    violations: [
+      {
+        id: 'gv-cmp-own-1',
+        objectName: 'SRV-APP-PAY02$',
+        objectType: 'Computer',
+        detail: 'Production Payroll application server has no assigned Business Owner or Technical Custodian (LAPS also disabled).',
+        detectedAt: '2026-12-02 09:31',
+        suggestedFix: 'Assign Business Owner & Technical Custodian in Computers & Endpoints',
+        resolved: false,
+      },
+      {
+        id: 'gv-cmp-own-2',
+        objectName: 'WKS-LEGACY-09$',
+        objectType: 'Computer',
+        detail: 'Stale workstation (105 days inactive) lacks a Business Owner and has BitLocker disabled.',
+        detectedAt: '2026-12-02 09:31',
+        suggestedFix: 'Quarantine stale computer or assign an active Business Owner',
+        resolved: false,
+      },
+    ],
+  },
+  {
+    id: 'ga-cmp-localadmin',
+    code: 'GA-CTRL-09',
+    name: 'Standing Local Admin & Computer SoD Prevention',
+    description:
+      'Detects and prevents standing direct Local Administrator grants (requiring Windows LAPS / 4h JIT) and enforces Computer-level SoD policies.',
+    domain: 'Non-Human Governance',
+    severity: 'Critical',
+    preventativeEnabled: true,
+    detectiveEnabled: true,
+    totalEvaluated: 1482,
+    evaluatedUnit: 'computer objects',
+    lastScanAt: '4m ago',
+    preventativeTestExample: {
+      attemptedAction: 'Add CORP\\elena.vance directly to Local Administrators on SRV-SQL-FIN01$ without LAPS JIT',
+      blockedMessage:
+        'BLOCKED by GA-CTRL-09 / SOD-CMP-001: Standing Local Admin forbidden on Production Finance SQL Server. Use 4-hour LAPS JIT Marketplace request.',
+      allowedMessage:
+        'ALLOWED (Preventative OFF): Standing Local Admin added — critical detective drift alert raised.',
+    },
+    violations: [
+      {
+        id: 'gv-cmp-la-1',
+        objectName: 'SRV-SQL-FIN01$ · CORP\\elena.vance',
+        objectType: 'Computer',
+        detail: 'Standing direct Local Admin on Production Finance SQL Server violates SOD-CMP-001 (Finance App User + Server Admin).',
+        detectedAt: '2026-12-02 09:31',
+        suggestedFix: 'Revoke standing Local Admin via Provisioning Engine & enforce LAPS JIT',
+        resolved: false,
+      },
+      {
+        id: 'gv-cmp-la-2',
+        objectName: 'SRV-K8S-BUILD04$ · CORP\\mark.wilson',
+        objectType: 'Computer',
+        detail: 'External contractor holds standing Local Admin / root access on production CI/CD build runner.',
+        detectedAt: '2026-12-02 09:31',
+        suggestedFix: 'Revoke standing contractor Local Admin & rotate runner credentials',
+        resolved: false,
+      },
+      {
+        id: 'gv-cmp-la-3',
+        objectName: 'WKS-LEGACY-09$ · CORP\\Domain Users',
+        objectType: 'Computer',
+        detail: 'Over-broad group "Domain Users" present in Local Administrators group on stale endpoint.',
+        detectedAt: '2026-12-02 09:31',
+        suggestedFix: 'Strip Domain Users from Local Administrators & quarantine machine',
+        resolved: false,
       },
     ],
   },
@@ -4849,6 +5045,7 @@ export interface DemoAccessRequest {
   requestedByPersonId: string;
   targetPersonId: string;
   targetPersonName: string;
+  targetIdentityKind?: 'Person' | 'Non-Human ID' | 'Computer Identity';
   primaryContextId: string;
   primaryContextLabel: string;
   selectedAccountId: string;

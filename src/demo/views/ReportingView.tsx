@@ -16,6 +16,7 @@ import {
   KeyRound,
   Link2,
   Lock,
+  Monitor,
   Scissors,
   ShieldAlert,
   ShieldCheck,
@@ -35,6 +36,7 @@ import {
   AccessRequestsReport,
   AccessReviewsAttestationReport,
   AdStructuralReport,
+  ComputersGovernanceReport,
   getReviewAccessOutcome,
   GovernanceAssuranceReport,
   LicenseInventoryReport,
@@ -56,6 +58,7 @@ type ReportTabId =
   | 'governance-assurance'
   | 'licenses'
   | 'ad-structure'
+  | 'computers'
   | 'lifecycle-adoptions'
   | 'role-mining-ops'
   | 'identity-changes'
@@ -77,6 +80,7 @@ const REPORT_TABS: {
   { id: 'governance-assurance', label: 'Governance Assurance', icon: ShieldCheck },
   { id: 'licenses', label: 'Licenses & SKUs', icon: CreditCard },
   { id: 'ad-structure', label: 'AD Structure & OUs', icon: FolderTree },
+  { id: 'computers', label: 'Computers & Local Admins', icon: Monitor },
   { id: 'lifecycle-adoptions', label: 'Leavers & Adoptions', icon: UserMinus },
   { id: 'role-mining-ops', label: 'Role Mining & Ops', icon: Sparkles },
   { id: 'identity-changes', label: 'Identity Changes', icon: History },
@@ -117,6 +121,7 @@ export function ReportingView() {
   const governanceControls = useDemoStore((s) => s.governanceControls);
   const licenseSkus = useDemoStore((s) => s.licenseSkus);
   const adOus = useDemoStore((s) => s.adOus);
+  const computers = useDemoStore((s) => s.computers);
   const ouAssignmentPolicies = useDemoStore((s) => s.ouAssignmentPolicies);
   const predictedLeavers = useDemoStore((s) => s.predictedLeavers);
   const adoptionRecords = useDemoStore((s) => s.adoptionRecords);
@@ -496,6 +501,32 @@ export function ReportingView() {
             governanceState: ou.governanceState,
             riskScore: ou.riskScore,
             complianceFlags: ou.complianceFlags.join('; '),
+          })),
+        };
+      case 'computers':
+        return {
+          filename: `identra-computers-and-local-admins-${dateStamp}`,
+          rows: computers.map((c) => ({
+            samAccountName: c.samAccountName,
+            hostname: c.hostname,
+            identityClassification: c.identityClassification,
+            computerKind: c.computerKind,
+            osVersion: c.osVersion,
+            objectGuid: c.objectGuid,
+            ouShort: c.ouShort,
+            businessOwner: c.businessOwner ?? 'Unowned (GA-CTRL-08)',
+            technicalCustodian: c.technicalCustodian ?? 'Unassigned',
+            lapsEnabled: c.lapsEnabled ? 'Yes' : 'No',
+            lapsLastRotated: c.lapsLastRotated,
+            bitLockerEncrypted: c.bitLockerEncrypted ? 'Yes' : 'No',
+            adGroupMemberships: c.adGroupMemberships.map((g) => g.groupName).join('; '),
+            activeLocalAdmins: c.localAdmins
+              .filter((la) => la.status === 'Active')
+              .map((la) => `${la.principalName} (${la.grantMethod})`)
+              .join('; '),
+            sodAlerts: c.sodAlerts.join('; '),
+            riskScore: c.riskScore,
+            status: c.status,
           })),
         };
       case 'lifecycle-adoptions':
@@ -992,6 +1023,11 @@ export function ReportingView() {
         {/* 0E. AD STRUCTURAL GOVERNANCE & OU POLICIES REPORT */}
         <Tabs.Content value="ad-structure" className="focus:outline-none">
           <AdStructuralReport needle={needle} />
+        </Tabs.Content>
+
+        {/* 0E-2. COMPUTERS, OWNERS, AD GROUPS & LOCAL ADMINS REPORT */}
+        <Tabs.Content value="computers" className="focus:outline-none">
+          <ComputersGovernanceReport needle={needle} />
         </Tabs.Content>
 
         {/* 0F. PREDICTED LEAVERS, ORPHAN ADOPTIONS & ONBOARDING REPORT */}

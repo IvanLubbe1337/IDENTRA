@@ -21,6 +21,7 @@ import {
   LayoutDashboard,
   Mail,
   Menu,
+  Monitor,
   Play,
   RefreshCw,
   RotateCcw,
@@ -46,6 +47,7 @@ import { useSceneStore } from '@/store/useSceneStore';
 import { DashboardView } from '@/demo/views/DashboardView';
 import { MyTasksView } from '@/demo/views/MyTasksView';
 import { NonHumanView, PeopleView } from '@/demo/views/IdentitiesViews';
+import { ComputersView } from '@/demo/views/ComputersView';
 import { OrphanAdoptionView } from '@/demo/views/OrphanAdoptionView';
 import {
   ApplicationsView,
@@ -98,6 +100,7 @@ const SIDEBAR_NAV: NavGroup[] = [
     items: [
       { id: 'people', label: 'People', icon: Users },
       { id: 'non-human', label: 'Non-human IDs', icon: Bot },
+      { id: 'computers', label: 'Computers & Endpoints', icon: Monitor },
       { id: 'orphan-adoption', label: 'Orphan Adoption', icon: UserCheck },
     ],
   },
@@ -232,6 +235,16 @@ export function DemoLayout() {
   const openLifecycleExceptions = useDemoStore(
     (s) => s.lifecycleExceptions.filter((e) => e.status === 'Requires Attention').length
   );
+  const computerRiskCount = useDemoStore(
+    (s) =>
+      s.computers.filter(
+        (c) =>
+          !c.businessOwner ||
+          c.localAdmins.some(
+            (la) => la.status === 'Active' && la.grantMethod === 'Standing Direct (Drift)'
+          )
+      ).length
+  );
   const adOuAttentionCount = useDemoStore(
     (s) =>
       s.adOus.filter((o) => o.governanceState !== 'Managed').length +
@@ -251,6 +264,7 @@ export function DemoLayout() {
   const badgeFor = (id: DemoSectionId): number | null => {
     if (id === 'my-tasks' && totalMyTasksCount > 0) return totalMyTasksCount;
     if (id === 'orphan-adoption' && orphanedAccounts > 0) return orphanedAccounts;
+    if (id === 'computers' && computerRiskCount > 0) return computerRiskCount;
     if (id === 'onboarding' && pendingOnboarding > 0) return pendingOnboarding;
     if (id === 'lifecycle' && predictedLeaversCount + openLifecycleExceptions > 0) {
       return openLifecycleExceptions || predictedLeaversCount;
@@ -279,6 +293,8 @@ export function DemoLayout() {
         return <PeopleView />;
       case 'non-human':
         return <NonHumanView />;
+      case 'computers':
+        return <ComputersView />;
       case 'orphan-adoption':
         return <OrphanAdoptionView />;
       case 'access-marketplace':
