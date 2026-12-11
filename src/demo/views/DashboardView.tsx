@@ -32,6 +32,7 @@ import {
   evaluateSkuBirthrightDemand,
   type DemoSectionId,
 } from '@/data/demoSampleData';
+import { computeGovernanceCompliancePct } from '@/data/bulkScaleData';
 import { IdentraMark } from '@/components/ui/Primitives';
 import { useSceneStore } from '@/store/useSceneStore';
 import { useDemoStore } from '@/store/useDemoStore';
@@ -222,10 +223,7 @@ export function DashboardView() {
   );
   const preventativeActiveCount = governanceControls.filter((c) => c.preventativeEnabled).length;
   const detectiveActiveCount = governanceControls.filter((c) => c.detectiveEnabled).length;
-  const assuranceCompliancePct = Math.max(
-    75,
-    Math.min(100, Math.round(100 - assuranceViolations * (2 / 12)))
-  );
+  const assuranceCompliancePct = computeGovernanceCompliancePct(governanceControls);
 
   // Live Hygiene & Lifecycle metrics
   const orphanAccountsCount = accounts.filter((a) => a.correlationState === 'Orphaned').length;
@@ -291,11 +289,11 @@ export function DashboardView() {
     (emptyFlaggedCount === 0 ? 1 : 0);
 
   const overallHealth = Math.min(100, Math.round((91 + healthBoost + assuranceCompliancePct) / 2));
-  const reviewsComplete = Math.min(
-    100,
-    87 + Math.round((completedReviews / Math.max(1, reviews.length)) * 13)
-  );
-  const policyCompliance = activeViolations === 0 ? 100 : Math.max(91, 100 - activeViolations * 2);
+  const reviewsComplete = Math.round((completedReviews / Math.max(1, reviews.length)) * 100);
+  const policyCompliance =
+    activeViolations === 0
+      ? 100
+      : Math.max(82, Math.min(99, Math.round(100 - (activeViolations / Math.max(50, reviews.length)) * 18)));
   const allResolved = resolvedActionIds.length === INITIAL_ATTENTION_ITEMS.length;
 
   const ringCircumference = 2 * Math.PI * 52;

@@ -44,6 +44,10 @@ import {
   RoleMiningOpsReport,
 } from '@/demo/views/NativeReportsPack';
 import { Tabs } from '@/components/ui/Primitives';
+import {
+  PaginationBar,
+  usePaginatedSelection,
+} from '@/components/ui/BulkTablePrimitives';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
@@ -295,6 +299,11 @@ export function ReportingView() {
         .includes(needle);
     });
   }, [entitlements, reviews, nonHumans, appFilter, needle]);
+
+  const unapprovedPaging = usePaginatedSelection(unapprovedRows, (item) => item.id, {
+    initialPageSize: 25,
+    resetKey: `${appFilter}|${needle}|${unapprovedRows.length}`,
+  });
 
   // 5. Per-Identity Change History Report Dataset
   const identityChangeRows = useMemo(() => {
@@ -1582,8 +1591,8 @@ export function ReportingView() {
                   Consolidates direct out-of-band privilege drift, pending access certifications, and unattested AI/service grants.
                 </p>
               </div>
-              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-700">
-                {unapprovedRows.length} exceptions
+              <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] font-bold text-amber-700 tabular-nums">
+                {unapprovedRows.length.toLocaleString()} exceptions
               </span>
             </div>
 
@@ -1610,7 +1619,7 @@ export function ReportingView() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {unapprovedRows.map((item) => (
+                    {unapprovedPaging.pageItems.map((item) => (
                       <tr key={item.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3.5">
                           <div className="font-mono font-semibold text-[#0F172A]">
@@ -1672,6 +1681,17 @@ export function ReportingView() {
                     ))}
                   </tbody>
                 </table>
+                <PaginationBar
+                  page={unapprovedPaging.page}
+                  totalPages={unapprovedPaging.totalPages}
+                  pageSize={unapprovedPaging.pageSize}
+                  totalItems={unapprovedPaging.totalItems}
+                  startIndex={unapprovedPaging.startIndex}
+                  endIndex={unapprovedPaging.endIndex}
+                  onPageChange={unapprovedPaging.setPage}
+                  onPageSizeChange={unapprovedPaging.setPageSize}
+                  itemLabel="exceptions"
+                />
               </div>
             )}
           </div>

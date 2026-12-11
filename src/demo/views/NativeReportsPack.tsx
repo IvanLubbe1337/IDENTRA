@@ -20,6 +20,10 @@ import {
   evaluateSkuBirthrightDemand,
   type DemoReviewItem,
 } from '@/data/demoSampleData';
+import {
+  PaginationBar,
+  usePaginatedSelection,
+} from '@/components/ui/BulkTablePrimitives';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
@@ -120,6 +124,11 @@ export function AccessReviewsAttestationReport({
   const removedCount = reviews.filter((r) => r.decision === 'Revoked').length;
   const pendingCount = reviews.filter((r) => r.decision === 'Pending').length;
 
+  const reviewPaging = usePaginatedSelection(filtered, (r) => r.id, {
+    initialPageSize: 25,
+    resetKey: `${appFilter}|${outcomeFilter}|${needle}|${reviews.length}`,
+  });
+
   return (
     <div className="space-y-4">
       {/* Summary Bar + Outcome Filter */}
@@ -127,29 +136,29 @@ export function AccessReviewsAttestationReport({
         <div className="flex flex-wrap items-center gap-4 text-xs">
           <div>
             <span className="font-mono text-[10px] text-slate-400 uppercase">Total Cases</span>
-            <div className="font-display text-lg font-extrabold text-[#0F172A]">
-              {reviews.length}
+            <div className="font-display text-lg font-extrabold text-[#0F172A] tabular-nums">
+              {reviews.length.toLocaleString()}
             </div>
           </div>
           <div className="h-6 w-px bg-slate-200" />
           <div>
             <span className="font-mono text-[10px] text-slate-400 uppercase">Access Kept</span>
-            <div className="font-display text-lg font-extrabold text-emerald-600">
-              {keptCount}
+            <div className="font-display text-lg font-extrabold text-emerald-600 tabular-nums">
+              {keptCount.toLocaleString()}
             </div>
           </div>
           <div className="h-6 w-px bg-slate-200" />
           <div>
             <span className="font-mono text-[10px] text-slate-400 uppercase">Access Removed</span>
-            <div className="font-display text-lg font-extrabold text-rose-600">
-              {removedCount}
+            <div className="font-display text-lg font-extrabold text-rose-600 tabular-nums">
+              {removedCount.toLocaleString()}
             </div>
           </div>
           <div className="h-6 w-px bg-slate-200" />
           <div>
             <span className="font-mono text-[10px] text-slate-400 uppercase">Pending</span>
-            <div className="font-display text-lg font-extrabold text-amber-600">
-              {pendingCount}
+            <div className="font-display text-lg font-extrabold text-amber-600 tabular-nums">
+              {pendingCount.toLocaleString()}
             </div>
           </div>
         </div>
@@ -209,7 +218,7 @@ export function AccessReviewsAttestationReport({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filtered.map((rev) => {
+              {reviewPaging.pageItems.map((rev) => {
                 const outcomeLabel =
                   rev.decision === 'Approved'
                     ? 'Access Kept'
@@ -363,6 +372,17 @@ export function AccessReviewsAttestationReport({
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={reviewPaging.page}
+          totalPages={reviewPaging.totalPages}
+          pageSize={reviewPaging.pageSize}
+          totalItems={reviewPaging.totalItems}
+          startIndex={reviewPaging.startIndex}
+          endIndex={reviewPaging.endIndex}
+          onPageChange={reviewPaging.setPage}
+          onPageSizeChange={reviewPaging.setPageSize}
+          itemLabel="attestation cases"
+        />
       </div>
     </div>
   );
@@ -549,6 +569,11 @@ export function GovernanceAssuranceReport({ needle }: { needle: string }) {
       });
   }, [governanceControls, needle]);
 
+  const gaPaging = usePaginatedSelection(violationsFlat, (v) => v.id, {
+    initialPageSize: 25,
+    resetKey: `${needle}|${violationsFlat.length}`,
+  });
+
   return (
     <div className="space-y-4">
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -653,7 +678,8 @@ export function GovernanceAssuranceReport({ needle }: { needle: string }) {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         <div className="border-b border-slate-100 px-5 py-3">
           <h3 className="font-heading text-xs font-bold text-[#0F172A] uppercase">
-            Detailed Governance Control Violations &amp; Remediation Evidence ({violationsFlat.length})
+            Detailed Governance Control Violations &amp; Remediation Evidence (
+            {violationsFlat.length.toLocaleString()})
           </h3>
         </div>
         <div className="overflow-x-auto">
@@ -667,7 +693,7 @@ export function GovernanceAssuranceReport({ needle }: { needle: string }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {violationsFlat.map((v) => (
+              {gaPaging.pageItems.map((v) => (
                 <tr key={v.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-2.5 font-mono text-[10px] font-bold text-[#0284C7]">
                     {v.controlCode}
@@ -699,6 +725,17 @@ export function GovernanceAssuranceReport({ needle }: { needle: string }) {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          page={gaPaging.page}
+          totalPages={gaPaging.totalPages}
+          pageSize={gaPaging.pageSize}
+          totalItems={gaPaging.totalItems}
+          startIndex={gaPaging.startIndex}
+          endIndex={gaPaging.endIndex}
+          onPageChange={gaPaging.setPage}
+          onPageSizeChange={gaPaging.setPageSize}
+          itemLabel="violations"
+        />
       </div>
     </div>
   );

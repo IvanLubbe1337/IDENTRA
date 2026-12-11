@@ -3760,6 +3760,9 @@ export interface GovernanceControlViolation {
   deletionJobId?: string;
   deletionJobCode?: string;
   remediationOutcome?: string;
+  resolutionType?: 'Remediated' | 'Exception Approved' | 'Steward Assigned';
+  assignedSteward?: string;
+  exceptionExpiry?: string;
 }
 
 export interface DemoGovernanceControl {

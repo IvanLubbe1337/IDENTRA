@@ -212,8 +212,8 @@ export function MyTasksView() {
             Pending Tasks &amp; Approvals
           </div>
           <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="font-display text-2xl font-extrabold text-[#0284C7]">
-              {totalPendingActions}
+            <span className="font-display text-2xl font-extrabold text-[#0284C7] tabular-nums">
+              {totalPendingActions.toLocaleString()}
             </span>
             <span className="font-mono text-[11px] text-slate-400">
               Reviews · Requests · Onb
@@ -303,7 +303,7 @@ export function MyTasksView() {
             )}
           >
             <Inbox className="h-3.5 w-3.5 text-[#0EA5E9]" />
-            <span>Action Inbox ({totalPendingActions})</span>
+            <span>Action Inbox ({totalPendingActions.toLocaleString()})</span>
           </Tabs.Trigger>
 
           <Tabs.Trigger
@@ -449,14 +449,14 @@ export function MyTasksView() {
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="font-heading text-sm font-bold text-[#0F172A]">
-                  Pending Access Reviews ({pendingReviewsList.length})
+                  Pending Access Reviews ({pendingReviewsList.length.toLocaleString()})
                 </h2>
                 <button
                   type="button"
                   onClick={() => setActiveSection('access-reviews')}
                   className="inline-flex cursor-pointer items-center gap-1 font-mono text-[11px] font-semibold text-[#0284C7] hover:underline"
                 >
-                  <span>Open Campaign</span>
+                  <span>Bulk Review All</span>
                   <ArrowUpRight className="h-3 w-3" />
                 </button>
               </div>

@@ -18,12 +18,10 @@ import {
   INITIAL_DEMO_NON_HUMAN,
   INITIAL_DEMO_PEOPLE,
   INITIAL_DEMO_POLICIES,
-  INITIAL_DEMO_REVIEWS,
   INITIAL_DEMO_ROLES,
   INITIAL_EMAIL_NOTIFICATIONS,
   INITIAL_EMPTY_ENTITLEMENTS,
   INITIAL_ENTITLEMENT_REQUESTS,
-  INITIAL_GOVERNANCE_CONTROLS,
   INITIAL_IMPORT_RUNS,
   INITIAL_LEAVE_DELEGATION,
   INITIAL_LICENSE_SKUS,
@@ -125,7 +123,26 @@ import {
   NHI_AND_COMPUTER_MARKETPLACE_ITEMS,
   type DemoComputerObject,
 } from '@/data/computerManagementData';
+import {
+  DATASET_SCALE_PRESETS,
+  generateScaledGovernanceControls,
+  generateScaledPolicyViolations,
+  generateScaledReviews,
+  syncPoliciesWithViolations,
+  type DatasetScaleMode,
+  type DemoPolicyViolation,
+  type PolicyViolationStatus,
+} from '@/data/bulkScaleData';
 import { useSceneStore } from '@/store/useSceneStore';
+
+const DEFAULT_SCALE_MODE: DatasetScaleMode = 'enterprise';
+const INITIAL_SCALED_REVIEWS = generateScaledReviews(DEFAULT_SCALE_MODE);
+const INITIAL_SCALED_GA_CONTROLS = generateScaledGovernanceControls(DEFAULT_SCALE_MODE);
+const INITIAL_SCALED_POLICY_VIOLATIONS = generateScaledPolicyViolations(DEFAULT_SCALE_MODE);
+const INITIAL_SYNCED_POLICIES = syncPoliciesWithViolations(
+  INITIAL_DEMO_POLICIES,
+  INITIAL_SCALED_POLICY_VIOLATIONS
+);
 
 function timeNow(): string {
   return new Date().toTimeString().slice(0, 8);
@@ -154,6 +171,7 @@ interface DemoStore {
   searchQuery: string;
   selectedPersonId: string | null;
   toastMessage: string | null;
+  datasetScale: DatasetScaleMode;
 
   people: DemoPerson[];
   nonHumans: DemoNonHuman[];
@@ -170,6 +188,7 @@ interface DemoStore {
   accounts: DemoTargetAccount[];
   reviews: DemoReviewItem[];
   policies: DemoPolicy[];
+  policyViolations: DemoPolicyViolation[];
   governanceControls: DemoGovernanceControl[];
   adOus: DemoOrganizationalUnit[];
   ouRequests: DemoOuProvisioningRequest[];
@@ -488,6 +507,33 @@ interface DemoStore {
 
   decideReviewItem: (reviewId: string, decision: 'Approved' | 'Revoked') => void;
   autoCompleteReviews: () => void;
+  bulkDecideReviews: (input: {
+    reviewIds: string[];
+    decision: 'Approved' | 'Revoked' | 'AI-Recommended' | 'Pending';
+    reason: string;
+    skipHighRisk?: boolean;
+  }) => void;
+  bulkReassignReviews: (input: {
+    reviewIds: string[];
+    newReviewer: string;
+    reason: string;
+  }) => void;
+  bulkRemediateGovernanceViolations: (input: {
+    items: { controlId: string; violationId: string }[];
+    action: 'remediate' | 'exception' | 'assign-steward';
+    reason: string;
+    executionMode?: 'immediate' | 'simulation';
+    exceptionDays?: number;
+    stewardName?: string;
+  }) => void;
+  bulkUpdatePolicyViolations: (input: {
+    violationIds: string[];
+    action: 'mitigate' | 'compensating-control' | 'risk-accepted' | 'send-to-review';
+    reason: string;
+    compensatingControl?: string;
+    exceptionDays?: number;
+  }) => void;
+  setDatasetScale: (mode: DatasetScaleMode) => void;
 
   togglePolicyEnforced: (policyId: string) => void;
   mitigatePolicyViolation: (policyId: string) => void;
@@ -633,6 +679,7 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   searchQuery: '',
   selectedPersonId: null,
   toastMessage: null,
+  datasetScale: DEFAULT_SCALE_MODE,
 
   people: INITIAL_DEMO_PEOPLE,
   nonHumans: INITIAL_DEMO_NON_HUMAN,
@@ -647,9 +694,10 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   licenseSkus: INITIAL_LICENSE_SKUS,
   predictedLeavers: INITIAL_PREDICTED_LEAVERS,
   accounts: INITIAL_DEMO_ACCOUNTS,
-  reviews: INITIAL_DEMO_REVIEWS,
-  policies: INITIAL_DEMO_POLICIES,
-  governanceControls: INITIAL_GOVERNANCE_CONTROLS,
+  reviews: INITIAL_SCALED_REVIEWS,
+  policies: INITIAL_SYNCED_POLICIES,
+  policyViolations: INITIAL_SCALED_POLICY_VIOLATIONS,
+  governanceControls: INITIAL_SCALED_GA_CONTROLS,
   adOus: INITIAL_AD_OUS,
   ouRequests: INITIAL_OU_REQUESTS,
   ouAssignmentPolicies: INITIAL_OU_ASSIGNMENT_POLICIES,
@@ -6120,39 +6168,507 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     useSceneStore.getState().resolveAttentionItem('att-reviews');
     const today = new Date().toISOString().slice(0, 10);
     const stamp = timeNow().slice(0, 5);
+    let approvedCount = 0;
+    let revokedCount = 0;
+    const updatedReviews = get().reviews.map((r) => {
+      if (r.decision !== 'Pending') return r;
+      const nextDecision = r.aiRecommendation === 'Approve' ? 'Approved' : 'Revoked';
+      if (nextDecision === 'Approved') approvedCount++;
+      else revokedCount++;
+      return {
+        ...r,
+        decision: nextDecision,
+        decidedBy: `${r.reviewer} (via Process++ Auto-Attest)`,
+        decidedAt: `${today} ${stamp}`,
+        decisionReason:
+          nextDecision === 'Approved'
+            ? `Kept per Process++ low-risk verification — ${r.reason}`
+            : `Removed per Process++ high-risk recommendation — ${r.reason}`,
+        provisioningOutcome:
+          nextDecision === 'Approved'
+            ? 'Access Kept (Certified)'
+            : `Access Removed (Revoked on ${r.application})`,
+        workflowStages: r.workflowStages.map((st) => ({
+          ...st,
+          status: 'Completed' as const,
+        })),
+      };
+    });
+    const totalDone = approvedCount + revokedCount;
+    if (totalDone === 0) return;
     set((s) => ({
-      reviews: s.reviews.map((r) => {
-        if (r.decision !== 'Pending') return r;
-        const nextDecision = r.aiRecommendation === 'Approve' ? 'Approved' : 'Revoked';
-        return {
-          ...r,
-          decision: nextDecision,
-          decidedBy: `${r.reviewer} (via Process++ Auto-Attest)`,
-          decidedAt: `${today} ${stamp}`,
-          decisionReason:
-            nextDecision === 'Approved'
-              ? `Kept per Process++ low-risk verification — ${r.reason}`
-              : `Removed per Process++ high-risk recommendation — ${r.reason}`,
-          provisioningOutcome:
-            nextDecision === 'Approved'
-              ? 'Access Kept (Certified)'
-              : `Access Removed (Revoked on ${r.application})`,
-          workflowStages: r.workflowStages.map((st) => ({
-            ...st,
-            status: 'Completed' as const,
-          })),
-        };
-      }),
-      toastMessage: 'Completed all pending Access Reviews using Process++ risk recommendations.',
+      reviews: updatedReviews,
+      toastMessage: `Completed ${totalDone.toLocaleString()} pending Access Reviews (${approvedCount.toLocaleString()} approved, ${revokedCount.toLocaleString()} revoked) using Process++ recommendations.`,
       auditLog: [
         {
           id: `aud-${Date.now()}`,
           time: timeNow(),
           actor: 'Process++ Attestation',
-          processTag: 'ATTEST',
+          processTag: 'ATTEST-BATCH',
           tone: 'emerald',
-          action: 'Auto-completed 5 campaign reviews (3 high-risk revoked, 2 nominal approved)',
+          action: `Auto-completed ${totalDone.toLocaleString()} campaign reviews (${revokedCount.toLocaleString()} high-risk revoked, ${approvedCount.toLocaleString()} nominal approved)`,
           target: 'Q4 Certification Campaign',
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  bulkDecideReviews: ({ reviewIds, decision, reason, skipHighRisk = false }) => {
+    if (reviewIds.length === 0) return;
+    const idSet = new Set(reviewIds);
+    const today = new Date().toISOString().slice(0, 10);
+    const stamp = timeNow();
+    const shortStamp = stamp.slice(0, 5);
+    const cleanReason = reason.trim() || 'Bulk campaign certification decision';
+    const batchCode = `BATCH-ATTEST-${100 + (get().auditLog.length % 899)}`;
+
+    let updatedCount = 0;
+    let approvedCount = 0;
+    let revokedCount = 0;
+    let reopenedCount = 0;
+    let skippedHighRiskCount = 0;
+
+    const updatedReviews = get().reviews.map((r) => {
+      if (!idSet.has(r.id)) return r;
+      if (skipHighRisk && decision === 'Approved' && r.risk === 'High') {
+        skippedHighRiskCount++;
+        return r;
+      }
+
+      if (decision === 'Pending') {
+        reopenedCount++;
+        updatedCount++;
+        return {
+          ...r,
+          decision: 'Pending' as const,
+          decidedBy: undefined,
+          decidedAt: undefined,
+          decisionReason: undefined,
+          provisioningOutcome: undefined,
+          workflowStages: r.workflowStages.map((st, idx) => ({
+            ...st,
+            status: (idx === 0 ? 'Active' : 'Queued') as 'Active' | 'Queued',
+          })),
+        };
+      }
+
+      const resolvedDecision: 'Approved' | 'Revoked' =
+        decision === 'AI-Recommended'
+          ? r.aiRecommendation === 'Approve'
+            ? 'Approved'
+            : 'Revoked'
+          : decision;
+
+      updatedCount++;
+      if (resolvedDecision === 'Approved') approvedCount++;
+      else revokedCount++;
+
+      return {
+        ...r,
+        decision: resolvedDecision,
+        decidedBy: `Administrator (${batchCode})`,
+        decidedAt: `${today} ${shortStamp}`,
+        decisionReason: `${cleanReason} [${batchCode}]`,
+        provisioningOutcome:
+          resolvedDecision === 'Approved'
+            ? 'Access Kept (Bulk Certified)'
+            : `Access Removed (Bulk Revocation queued on ${r.application})`,
+        workflowStages: r.workflowStages.map((st) => ({
+          ...st,
+          status: 'Completed' as const,
+        })),
+      };
+    });
+
+    if (updatedCount === 0) return;
+
+    const allDone = updatedReviews.every((r) => r.decision !== 'Pending');
+    if (allDone) {
+      useSceneStore.getState().resolveAttentionItem('att-reviews');
+    }
+
+    // Emit one consolidated digest email notification for the entire batch (prevents email storms)
+    const { smtp, emailTemplate } = get().platformConfig;
+    const msgCode = `EML-${7049 + get().emailNotifications.length}`;
+    const digestTemplateData: BrandedEmailTemplateInput = {
+      badgeText: `BULK CERTIFICATION · ${batchCode}`,
+      badgeTone: revokedCount > approvedCount ? 'amber' : 'emerald',
+      headline: `Bulk Access Certification Completed (${updatedCount.toLocaleString()} Items)`,
+      greeting: 'Hello Campaign Governance & Reviewers,',
+      intro: `Batch ${batchCode} processed ${updatedCount.toLocaleString()} access attestation records in a single audited transaction.`,
+      metadataRows: [
+        { label: 'Batch Reference', value: batchCode, mono: true },
+        { label: 'Approved (Kept)', value: approvedCount.toLocaleString(), mono: true },
+        { label: 'Revoked (Removed)', value: revokedCount.toLocaleString(), mono: true },
+        { label: 'High-Risk Skipped', value: skippedHighRiskCount.toLocaleString(), mono: true },
+        { label: 'Audit Justification', value: cleanReason },
+      ],
+      calloutTitle:
+        revokedCount > 0
+          ? `${revokedCount.toLocaleString()} Revocations Dispatched`
+          : 'Immutable Certification Proof Sealed',
+      calloutText:
+        revokedCount > 0
+          ? `Provisioning Engine has consolidated ${revokedCount.toLocaleString()} revocation tasks by target connector to avoid API rate-limit spikes.`
+          : 'All certified access grants remain active through the next governance cycle.',
+      ctaLabel: 'Open Access Reviews Audit Report',
+      ctaUrl: 'https://identra-two.vercel.app/#demo',
+      messageCode: msgCode,
+      timestamp: `${today} ${stamp}`,
+    };
+
+    const digestNotif: DemoEmailNotification = {
+      id: `eml-bulk-rev-${Date.now()}`,
+      messageCode: msgCode,
+      timestamp: `${today} ${stamp}`,
+      status: 'Delivered',
+      trigger: `Bulk Access Review Digest · ${batchCode} (${updatedCount.toLocaleString()} items)`,
+      triggerCategory: 'Access Review',
+      recipientName: 'Campaign Reviewers & IAM Governance',
+      recipientEmail: 'iam-governance@identra-corp.io',
+      recipientRole: 'Certification Digest Distribution',
+      cc: ['audit-compliance@identra-corp.io'],
+      from: `${smtp.fromName} <${smtp.fromEmail}>`,
+      subject: `[${batchCode}] Bulk Certification Summary: ${approvedCount.toLocaleString()} Kept · ${revokedCount.toLocaleString()} Revoked`,
+      smtpProvider: `${smtp.host}:${smtp.port} · ${smtp.encryption}`,
+      deliveryLatencyMs: 184,
+      templateData: digestTemplateData,
+      htmlBody: buildBrandedIdentraEmailHtml(digestTemplateData, emailTemplate),
+    };
+
+    const summaryText =
+      decision === 'Pending'
+        ? `Reopened ${reopenedCount.toLocaleString()} review item(s) to Pending (${batchCode}).`
+        : `Batch ${batchCode}: ${approvedCount.toLocaleString()} approved, ${revokedCount.toLocaleString()} revoked${
+            skippedHighRiskCount > 0
+              ? ` (${skippedHighRiskCount.toLocaleString()} high-risk skipped for manual review)`
+              : ''
+          }.`;
+
+    set((s) => ({
+      reviews: updatedReviews,
+      emailNotifications: [digestNotif, ...s.emailNotifications],
+      toastMessage: summaryText,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'Administrator (Bulk)',
+          processTag: 'ATTEST-BATCH',
+          tone: decision === 'Pending' ? 'sky' : revokedCount > approvedCount ? 'amber' : 'emerald',
+          action: `${summaryText} Reason: ${cleanReason}`,
+          target: `Q4 Certification (${updatedCount.toLocaleString()} items)`,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  bulkReassignReviews: ({ reviewIds, newReviewer, reason }) => {
+    if (reviewIds.length === 0 || !newReviewer.trim()) return;
+    const idSet = new Set(reviewIds);
+    const stamp = timeNow();
+    let count = 0;
+
+    const updatedReviews = get().reviews.map((r) => {
+      if (!idSet.has(r.id)) return r;
+      count++;
+      return {
+        ...r,
+        reviewer: newReviewer,
+        workflowStages: r.workflowStages.map((st, idx) =>
+          idx === 0 && st.status !== 'Completed' ? { ...st, assignee: newReviewer } : st
+        ),
+      };
+    });
+
+    if (count === 0) return;
+
+    set((s) => ({
+      reviews: updatedReviews,
+      toastMessage: `Reassigned ${count.toLocaleString()} access review item(s) to ${newReviewer}.`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'Administrator (Bulk)',
+          processTag: 'ATTEST-REASSIGN',
+          tone: 'sky',
+          action: `Bulk reassigned ${count.toLocaleString()} attestation(s) to ${newReviewer} — ${reason.trim() || 'Workload balancing'}`,
+          target: newReviewer,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  bulkRemediateGovernanceViolations: ({
+    items,
+    action,
+    reason,
+    executionMode = 'immediate',
+    exceptionDays = 90,
+    stewardName = 'Claire Vance',
+  }) => {
+    if (items.length === 0) return;
+    const byControl = new Map<string, Set<string>>();
+    for (const item of items) {
+      const setForCtrl = byControl.get(item.controlId) ?? new Set<string>();
+      setForCtrl.add(item.violationId);
+      byControl.set(item.controlId, setForCtrl);
+    }
+
+    const stamp = timeNow();
+    const today = new Date();
+    const expiryIso = new Date(today.getTime() + exceptionDays * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const batchCode = `GA-BATCH-${100 + (get().auditLog.length % 899)}`;
+    const cleanReason = reason.trim() || 'Bulk governance assurance update';
+
+    let processedCount = 0;
+    const affectedEmptyIds = new Set<string>();
+
+    const updatedControls = get().governanceControls.map((ctrl) => {
+      const targetIds = byControl.get(ctrl.id);
+      if (!targetIds || targetIds.size === 0) return ctrl;
+
+      let touched = false;
+      const nextViolations = ctrl.violations.map((v) => {
+        if (!targetIds.has(v.id)) return v;
+        if (action !== 'assign-steward' && v.resolved) return v;
+        touched = true;
+        processedCount++;
+        if (v.emptyEntitlementId) affectedEmptyIds.add(v.emptyEntitlementId);
+
+        if (action === 'assign-steward') {
+          return {
+            ...v,
+            assignedSteward: stewardName,
+            remediationOutcome: `Assigned to steward ${stewardName} (${batchCode}) — ${cleanReason}`,
+          };
+        }
+
+        if (action === 'exception') {
+          return {
+            ...v,
+            resolved: true,
+            resolutionType: 'Exception Approved' as const,
+            exceptionExpiry: expiryIso,
+            remediationOutcome: `Approved ${exceptionDays}-day exception until ${expiryIso} (${batchCode}) — ${cleanReason}`,
+          };
+        }
+
+        // action === 'remediate'
+        if (v.deletableInTarget === false) {
+          return {
+            ...v,
+            resolved: true,
+            resolutionType: 'Exception Approved' as const,
+            exceptionExpiry: expiryIso,
+            remediationOutcome: `Protected target entitlement — converted to ${exceptionDays}d retention exception (${batchCode}).`,
+          };
+        }
+
+        return {
+          ...v,
+          resolved: true,
+          resolutionType: 'Remediated' as const,
+          remediationOutcome:
+            v.daysEmpty !== undefined
+              ? executionMode === 'simulation'
+                ? `Queued target deletion in Simulation Mode (${batchCode}) — ${cleanReason}`
+                : `Dispatched target-system deletion task (${batchCode}) — ${cleanReason}`
+              : `Remediated via ${batchCode}: ${v.suggestedFix} (${cleanReason})`,
+        };
+      });
+
+      return touched
+        ? { ...ctrl, lastScanAt: 'Just now', violations: nextViolations }
+        : ctrl;
+    });
+
+    if (processedCount === 0) return;
+
+    const updatedEmptyEnts =
+      affectedEmptyIds.size > 0 && action !== 'assign-steward'
+        ? get().emptyEntitlements.map((e) => {
+            if (!affectedEmptyIds.has(e.id)) return e;
+            if (action === 'exception' || !e.deletableInTarget) {
+              return { ...e, status: 'Exception Approved' as const };
+            }
+            return {
+              ...e,
+              status:
+                executionMode === 'simulation'
+                  ? ('Deletion Queued' as const)
+                  : ('Deleted in Target' as const),
+            };
+          })
+        : get().emptyEntitlements;
+
+    const actionVerb =
+      action === 'remediate'
+        ? executionMode === 'simulation'
+          ? 'Queued simulation remediation for'
+          : 'Auto-remediated'
+        : action === 'exception'
+          ? `Approved ${exceptionDays}d governance exceptions for`
+          : `Assigned steward ${stewardName} to`;
+
+    set((s) => ({
+      governanceControls: updatedControls,
+      emptyEntitlements: updatedEmptyEnts,
+      toastMessage: `${batchCode}: ${actionVerb} ${processedCount.toLocaleString()} governance violation(s).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'Governance Assurance (Bulk)',
+          processTag: 'GA-BATCH',
+          tone: action === 'remediate' ? 'emerald' : 'sky',
+          action: `${batchCode}: ${actionVerb} ${processedCount.toLocaleString()} violation(s) across ${byControl.size} control(s). Reason: ${cleanReason}`,
+          target: `${processedCount.toLocaleString()} Governance Findings`,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  bulkUpdatePolicyViolations: ({
+    violationIds,
+    action,
+    reason,
+    compensatingControl = 'Quarterly SOX Dual-Review & Automated Transaction Monitoring',
+    exceptionDays = 90,
+  }) => {
+    if (violationIds.length === 0) return;
+    const idSet = new Set(violationIds);
+    const today = new Date();
+    const todayIso = today.toISOString().slice(0, 10);
+    const stamp = timeNow();
+    const expiryIso = new Date(today.getTime() + exceptionDays * 86400000)
+      .toISOString()
+      .slice(0, 10);
+    const batchCode = `SOD-BATCH-${100 + (get().auditLog.length % 899)}`;
+    const cleanReason = reason.trim() || 'Bulk SoD / Policy governance update';
+
+    let processedCount = 0;
+
+    if (action === 'send-to-review') {
+      const targetViolations = get().policyViolations.filter(
+        (v) => idSet.has(v.id) && v.status === 'Open'
+      );
+      if (targetViolations.length === 0) return;
+      processedCount = targetViolations.length;
+
+      const updatedViolations = get().policyViolations.map((v) =>
+        idSet.has(v.id) && v.status === 'Open'
+          ? {
+              ...v,
+              resolutionNote: `Routed to SOX Access Review campaign (${batchCode}) — ${cleanReason}`,
+            }
+          : v
+      );
+
+      set((s) => ({
+        policyViolations: updatedViolations,
+        toastMessage: `${batchCode}: Routed ${processedCount.toLocaleString()} SoD violation(s) into Access Reviews for certifier sign-off.`,
+        auditLog: [
+          {
+            id: `aud-${Date.now()}`,
+            time: stamp,
+            actor: 'SoD Governance (Bulk)',
+            processTag: 'SOD-REVIEW',
+            tone: 'sky',
+            action: `${batchCode}: Escalated ${processedCount.toLocaleString()} SoD violation(s) to Access Review campaign. Reason: ${cleanReason}`,
+            target: `${processedCount.toLocaleString()} SoD Violations`,
+          },
+          ...s.auditLog,
+        ],
+      }));
+      return;
+    }
+
+    const nextStatus: PolicyViolationStatus =
+      action === 'mitigate'
+        ? 'Mitigated'
+        : action === 'compensating-control'
+          ? 'Compensating Control'
+          : 'Risk Accepted';
+
+    const updatedViolations = get().policyViolations.map((v) => {
+      if (!idSet.has(v.id)) return v;
+      if (v.status !== 'Open' && action === 'mitigate') return v;
+      processedCount++;
+      return {
+        ...v,
+        status: nextStatus,
+        compensatingControl:
+          action === 'compensating-control' ? compensatingControl : v.compensatingControl,
+        exceptionExpiry: action === 'risk-accepted' ? expiryIso : v.exceptionExpiry,
+        resolutionNote: `${cleanReason} [${batchCode}]`,
+        resolvedAt: `${todayIso} ${stamp.slice(0, 5)}`,
+        resolvedBy: `Administrator (${batchCode})`,
+      };
+    });
+
+    if (processedCount === 0) return;
+
+    const syncedPolicies = syncPoliciesWithViolations(get().policies, updatedViolations);
+    const actionLabel =
+      action === 'mitigate'
+        ? 'Mitigated & revoked conflicting access for'
+        : action === 'compensating-control'
+          ? `Bound compensating control "${compensatingControl}" to`
+          : `Approved ${exceptionDays}-day risk exception (exp ${expiryIso}) for`;
+
+    set((s) => ({
+      policyViolations: updatedViolations,
+      policies: syncedPolicies,
+      toastMessage: `${batchCode}: ${actionLabel} ${processedCount.toLocaleString()} policy violation(s).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: stamp,
+          actor: 'SoD Governance (Bulk)',
+          processTag: 'SOD-BATCH',
+          tone: action === 'mitigate' ? 'emerald' : 'amber',
+          action: `${batchCode}: ${actionLabel} ${processedCount.toLocaleString()} violation(s). Reason: ${cleanReason}`,
+          target: `${processedCount.toLocaleString()} Policy Violations`,
+        },
+        ...s.auditLog,
+      ],
+    }));
+  },
+
+  setDatasetScale: (mode) => {
+    const nextReviews = generateScaledReviews(mode);
+    const nextControls = generateScaledGovernanceControls(mode);
+    const nextPolicyViolations = generateScaledPolicyViolations(mode);
+    const nextPolicies = syncPoliciesWithViolations(
+      INITIAL_DEMO_POLICIES,
+      nextPolicyViolations
+    );
+    const preset = DATASET_SCALE_PRESETS[mode];
+
+    set((s) => ({
+      datasetScale: mode,
+      reviews: nextReviews,
+      governanceControls: nextControls,
+      policyViolations: nextPolicyViolations,
+      policies: nextPolicies,
+      toastMessage: `Switched governance dataset to ${preset.label} (${nextReviews.length.toLocaleString()} attestations · ${nextControls.reduce((sum, c) => sum + c.violations.length, 0).toLocaleString()} assurance findings · ${nextPolicyViolations.length.toLocaleString()} SoD violations).`,
+      auditLog: [
+        {
+          id: `aud-${Date.now()}`,
+          time: timeNow(),
+          actor: 'Platform Scale Engine',
+          processTag: 'SCALE',
+          tone: 'sky',
+          action: `Loaded ${preset.label} dataset for enterprise bulk governance testing`,
+          target: preset.shortLabel,
         },
         ...s.auditLog,
       ],
@@ -6171,17 +6687,24 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     const pol = get().policies.find((p) => p.id === policyId);
     if (!pol) return;
 
-    if (policyId === 'pol-sod-402') {
+    if (policyId === 'pol-sod-402' && get().people.some((p) => p.id === 'p-elena' && p.sodAlert)) {
       get().mitigatePersonSod('p-elena');
-      return;
-    }
-    if (policyId === 'pol-jml-001') {
+    } else if (policyId === 'pol-jml-001' && get().people.some((p) => p.id === 'p-mark' && p.jmlStatus !== 'Leaver')) {
       get().offboardPerson('p-mark');
-      return;
-    }
-    if (policyId === 'pol-ai-209') {
+    } else if (policyId === 'pol-ai-209' && get().nonHumans.some((n) => n.id === 'nh-deploy' && n.status === 'Shadow Drift')) {
       get().remediateNonHumanDrift('nh-deploy');
-      return;
+    }
+
+    const openIds = get()
+      .policyViolations.filter((v) => v.policyId === policyId && v.status === 'Open')
+      .map((v) => v.id);
+
+    if (openIds.length > 0) {
+      get().bulkUpdatePolicyViolations({
+        violationIds: openIds,
+        action: 'mitigate',
+        reason: `Auto-mitigated all open findings under ${pol.code} (${pol.name})`,
+      });
     }
   },
 
@@ -7496,6 +8019,14 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
 
   resetAllDemoData: () => {
     useSceneStore.getState().resetDashboardDemo();
+    const scale = get().datasetScale;
+    const resetReviews = generateScaledReviews(scale);
+    const resetControls = generateScaledGovernanceControls(scale);
+    const resetPolicyViolations = generateScaledPolicyViolations(scale);
+    const resetPolicies = syncPoliciesWithViolations(
+      INITIAL_DEMO_POLICIES,
+      resetPolicyViolations
+    );
     set({
       people: INITIAL_DEMO_PEOPLE,
       nonHumans: INITIAL_DEMO_NON_HUMAN,
@@ -7510,9 +8041,10 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
       licenseSkus: INITIAL_LICENSE_SKUS,
       predictedLeavers: INITIAL_PREDICTED_LEAVERS,
       accounts: INITIAL_DEMO_ACCOUNTS,
-      reviews: INITIAL_DEMO_REVIEWS,
-      policies: INITIAL_DEMO_POLICIES,
-      governanceControls: INITIAL_GOVERNANCE_CONTROLS,
+      reviews: resetReviews,
+      policies: resetPolicies,
+      policyViolations: resetPolicyViolations,
+      governanceControls: resetControls,
       adOus: INITIAL_AD_OUS,
       ouRequests: INITIAL_OU_REQUESTS,
       ouAssignmentPolicies: INITIAL_OU_ASSIGNMENT_POLICIES,

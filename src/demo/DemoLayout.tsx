@@ -41,6 +41,11 @@ import {
   evaluateSkuBirthrightDemand,
   type DemoSectionId,
 } from '@/data/demoSampleData';
+import {
+  DATASET_SCALE_PRESETS,
+  formatCompactBadge,
+  type DatasetScaleMode,
+} from '@/data/bulkScaleData';
 import { IdentraMark } from '@/components/ui/Primitives';
 import { useDemoStore } from '@/store/useDemoStore';
 import { useSceneStore } from '@/store/useSceneStore';
@@ -177,6 +182,8 @@ export function DemoLayout() {
   const clearToast = useDemoStore((s) => s.clearToast);
   const runPocScenario = useDemoStore((s) => s.runPocScenario);
   const resetAllDemoData = useDemoStore((s) => s.resetAllDemoData);
+  const datasetScale = useDemoStore((s) => s.datasetScale);
+  const setDatasetScale = useDemoStore((s) => s.setDatasetScale);
 
   const pendingReviews = useDemoStore(
     (s) => s.reviews.filter((r) => r.decision === 'Pending').length
@@ -410,8 +417,8 @@ export function DemoLayout() {
                         <span>{item.label}</span>
                       </span>
                       {count !== null && (
-                        <span className="rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-600">
-                          {count}
+                        <span className="rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-600 tabular-nums">
+                          {formatCompactBadge(count)}
                         </span>
                       )}
                     </button>
@@ -525,8 +532,10 @@ export function DemoLayout() {
               >
                 <Bell className="h-4 w-4" />
                 {pendingReviews + activeViolations > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 font-mono text-[9px] font-bold text-white">
-                    {pendingReviews + activeViolations}
+                  <span className="absolute -top-1 -right-1 flex min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 font-mono text-[9px] font-bold text-white tabular-nums">
+                    {pendingReviews + activeViolations > 99
+                      ? '99+'
+                      : pendingReviews + activeViolations}
                   </span>
                 )}
               </button>
@@ -561,6 +570,31 @@ export function DemoLayout() {
                 <span>{sc.label}</span>
               </button>
             ))}
+
+            {/* Enterprise Dataset Scale Switcher */}
+            <div className="ml-auto flex items-center gap-1.5">
+              <span className="hidden font-mono text-[10px] font-semibold tracking-wider text-slate-400 uppercase xl:inline">
+                Volume:
+              </span>
+              <div className="inline-flex items-center rounded-full border border-slate-200 bg-[#F8FAFC] p-0.5">
+                {(['standard', 'enterprise', 'stress'] as DatasetScaleMode[]).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    onClick={() => setDatasetScale(mode)}
+                    title={DATASET_SCALE_PRESETS[mode].description}
+                    className={cn(
+                      'cursor-pointer rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold transition-colors',
+                      datasetScale === mode
+                        ? 'bg-[#0F172A] text-white'
+                        : 'text-slate-500 hover:text-[#0F172A]'
+                    )}
+                  >
+                    {DATASET_SCALE_PRESETS[mode].shortLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </header>
 
