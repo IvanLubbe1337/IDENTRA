@@ -6170,9 +6170,10 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     const stamp = timeNow().slice(0, 5);
     let approvedCount = 0;
     let revokedCount = 0;
-    const updatedReviews = get().reviews.map((r) => {
+    const updatedReviews: DemoReviewItem[] = get().reviews.map((r) => {
       if (r.decision !== 'Pending') return r;
-      const nextDecision = r.aiRecommendation === 'Approve' ? 'Approved' : 'Revoked';
+      const nextDecision: 'Approved' | 'Revoked' =
+        r.aiRecommendation === 'Approve' ? 'Approved' : 'Revoked';
       if (nextDecision === 'Approved') approvedCount++;
       else revokedCount++;
       return {
