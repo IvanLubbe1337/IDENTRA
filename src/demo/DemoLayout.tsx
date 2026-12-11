@@ -357,7 +357,7 @@ export function DemoLayout() {
   };
 
   const SidebarContent = (
-    <div className="flex h-full flex-col justify-between bg-[#F8FAFC] p-5">
+    <div className="flex h-full flex-col justify-between bg-[#F8FAFC] px-4 py-5">
       <div className="space-y-5 overflow-y-auto pr-1">
         {/* Brand Header */}
         <div className="flex items-center justify-between">
@@ -407,24 +407,25 @@ export function DemoLayout() {
                         setActiveSection(item.id);
                         setMobileMenuOpen(false);
                       }}
+                      title={item.label}
                       className={cn(
-                        'flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition-all',
+                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition-all',
                         isActive
                           ? 'bg-sky-50 font-semibold text-[#0284C7] shadow-2xs ring-1 ring-sky-200/70'
                           : 'text-slate-600 hover:bg-slate-100 hover:text-[#0F172A]'
                       )}
                     >
-                      <span className="flex items-center gap-2.5">
+                      <span className="flex min-w-0 flex-1 items-center gap-2.5">
                         <Icon
                           className={cn(
-                            'h-4 w-4',
+                            'h-4 w-4 shrink-0',
                             isActive ? 'text-[#0EA5E9]' : 'text-slate-400'
                           )}
                         />
-                        <span>{item.label}</span>
+                        <span className="truncate whitespace-nowrap">{item.label}</span>
                       </span>
                       {count !== null && (
-                        <span className="rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-600 tabular-nums">
+                        <span className="shrink-0 rounded-full bg-rose-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-rose-600 tabular-nums">
                           {formatCompactBadge(count)}
                         </span>
                       )}
@@ -458,7 +459,7 @@ export function DemoLayout() {
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {/* Fixed Left Sidebar (Desktop) */}
-      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 border-r border-slate-200/80 lg:block">
+      <aside className="sticky top-0 hidden h-screen w-[272px] shrink-0 border-r border-slate-200/80 lg:block">
         {SidebarContent}
       </aside>
 
@@ -474,11 +475,11 @@ export function DemoLayout() {
               className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs"
             />
             <motion.aside
-              initial={{ x: -260 }}
+              initial={{ x: -272 }}
               animate={{ x: 0 }}
-              exit={{ x: -260 }}
+              exit={{ x: -272 }}
               transition={{ duration: 0.2 }}
-              className="relative z-10 h-full w-64 border-r border-slate-200 bg-[#F8FAFC] shadow-2xl"
+              className="relative z-10 h-full w-[272px] border-r border-slate-200 bg-[#F8FAFC] shadow-2xl"
             >
               {SidebarContent}
             </motion.aside>
