@@ -133,6 +133,12 @@ import {
   type DemoPolicyViolation,
   type PolicyViolationStatus,
 } from '@/data/bulkScaleData';
+import {
+  identraApi,
+  type AuthMeResponse,
+  type DbSystemRecord,
+} from '@/lib/apiClient';
+import { mapBootstrapToStorePatch } from '@/lib/dbHydrator';
 import { useSceneStore } from '@/store/useSceneStore';
 
 const DEFAULT_SCALE_MODE: DatasetScaleMode = 'enterprise';
@@ -172,6 +178,11 @@ interface DemoStore {
   selectedPersonId: string | null;
   toastMessage: string | null;
   datasetScale: DatasetScaleMode;
+  dataSourceMode: 'database' | 'local-fallback';
+  isHydrating: boolean;
+  dbTenantName: string;
+  authUser: AuthMeResponse['user'];
+  dbSystems: DbSystemRecord[];
 
   people: DemoPerson[];
   nonHumans: DemoNonHuman[];
@@ -534,6 +545,7 @@ interface DemoStore {
     exceptionDays?: number;
   }) => void;
   setDatasetScale: (mode: DatasetScaleMode) => void;
+  hydrateFromDatabase: () => Promise<void>;
 
   togglePolicyEnforced: (policyId: string) => void;
   mitigatePolicyViolation: (policyId: string) => void;
@@ -680,6 +692,11 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   selectedPersonId: null,
   toastMessage: null,
   datasetScale: DEFAULT_SCALE_MODE,
+  dataSourceMode: 'local-fallback',
+  isHydrating: false,
+  dbTenantName: 'Local POC Sandbox',
+  authUser: null,
+  dbSystems: [],
 
   people: INITIAL_DEMO_PEOPLE,
   nonHumans: INITIAL_DEMO_NON_HUMAN,
@@ -6364,6 +6381,17 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
         ...s.auditLog,
       ],
     }));
+
+    if (get().dataSourceMode === 'database') {
+      const uuidIds = reviewIds.filter((id) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      );
+      if (uuidIds.length > 0) {
+        void identraApi
+          .bulkReviews({ reviewIds: uuidIds, decision, reason: cleanReason, skipHighRisk })
+          .catch(() => {});
+      }
+    }
   },
 
   bulkReassignReviews: ({ reviewIds, newReviewer, reason }) => {
@@ -6402,6 +6430,22 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
         ...s.auditLog,
       ],
     }));
+
+    if (get().dataSourceMode === 'database') {
+      const uuidIds = reviewIds.filter((id) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      );
+      if (uuidIds.length > 0) {
+        void identraApi
+          .bulkReviews({
+            reviewIds: uuidIds,
+            decision: 'Reassign',
+            newReviewer,
+            reason: reason.trim() || 'Workload balancing',
+          })
+          .catch(() => {});
+      }
+    }
   },
 
   bulkRemediateGovernanceViolations: ({
@@ -6642,6 +6686,23 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
         ...s.auditLog,
       ],
     }));
+
+    if (get().dataSourceMode === 'database') {
+      const uuidIds = violationIds.filter((id) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+      );
+      if (uuidIds.length > 0) {
+        void identraApi
+          .bulkFindings({
+            findingIds: uuidIds,
+            action,
+            reason: cleanReason,
+            compensatingControl,
+            exceptionDays,
+          })
+          .catch(() => {});
+      }
+    }
   },
 
   setDatasetScale: (mode) => {
@@ -6674,6 +6735,45 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
         ...s.auditLog,
       ],
     }));
+  },
+
+  hydrateFromDatabase: async () => {
+    set({ isHydrating: true });
+    try {
+      const health = await identraApi.health();
+      if (!health.database) {
+        set({ dataSourceMode: 'local-fallback', isHydrating: false });
+        return;
+      }
+      const data = await identraApi.bootstrap();
+      const mapped = mapBootstrapToStorePatch(data);
+
+      set((s) => ({
+        dataSourceMode: 'database',
+        isHydrating: false,
+        dbTenantName: data.tenant.name,
+        authUser: data.user,
+        dbSystems: data.systems,
+        applications: mapped.applications.length > 0 ? mapped.applications : s.applications,
+        people: mapped.people.length > 0 ? mapped.people : s.people,
+        nonHumans: mapped.nonHumans.length > 0 ? mapped.nonHumans : s.nonHumans,
+        computers: mapped.computers.length > 0 ? mapped.computers : s.computers,
+        adOus: mapped.adOus.length > 0 ? mapped.adOus : s.adOus,
+        accounts: mapped.accounts.length > 0 ? mapped.accounts : s.accounts,
+        entitlements: mapped.entitlements.length > 0 ? mapped.entitlements : s.entitlements,
+        importRuns: mapped.importRuns.length > 0 ? mapped.importRuns : s.importRuns,
+        reviews: mapped.reviews.length > 0 ? mapped.reviews : s.reviews,
+        policyViolations:
+          mapped.policyViolations.length > 0 ? mapped.policyViolations : s.policyViolations,
+        policies:
+          mapped.policyViolations.length > 0
+            ? syncPoliciesWithViolations(s.policies, mapped.policyViolations)
+            : s.policies,
+        auditLog: mapped.auditLog.length > 0 ? mapped.auditLog : s.auditLog,
+      }));
+    } catch {
+      set({ dataSourceMode: 'local-fallback', isHydrating: false });
+    }
   },
 
   togglePolicyEnforced: (policyId) => {

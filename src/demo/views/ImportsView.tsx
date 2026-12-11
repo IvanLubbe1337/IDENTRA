@@ -12,14 +12,36 @@ import {
 } from 'lucide-react';
 import type { DemoImportRun, ImportStatus } from '@/data/demoSampleData';
 import { Dialog } from '@/components/ui/Primitives';
+import { identraApi } from '@/lib/apiClient';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
 export function ImportsView() {
   const importRuns = useDemoStore((s) => s.importRuns);
+  const dataSourceMode = useDemoStore((s) => s.dataSourceMode);
+  const dbSystems = useDemoStore((s) => s.dbSystems);
+  const hydrateFromDatabase = useDemoStore((s) => s.hydrateFromDatabase);
   const globalSearch = useDemoStore((s) => s.searchQuery);
   const triggerManualImport = useDemoStore((s) => s.triggerManualImport);
   const retryFailedImport = useDemoStore((s) => s.retryFailedImport);
+
+  const handleTriggerImport = async (
+    sys: 'Workday HRIS (HR)' | 'Active Directory' | 'Microsoft Entra ID'
+  ) => {
+    if (sys === 'Active Directory' && dataSourceMode === 'database') {
+      const adSys = dbSystems.find((s) => s.connectorType === 'ldap-ad');
+      if (adSys) {
+        try {
+          await identraApi.commitAdImport(adSys.id, { sourceMode: 'sample' });
+          await hydrateFromDatabase();
+          return;
+        } catch {
+          // fall through to local trigger if needed
+        }
+      }
+    }
+    triggerManualImport(sys);
+  };
 
   const [statusFilter, setStatusFilter] = useState<'All' | ImportStatus>('All');
   const [systemFilter, setSystemFilter] = useState<string>('All');
@@ -71,7 +93,7 @@ export function ImportsView() {
             <button
               key={sys}
               type="button"
-              onClick={() => triggerManualImport(sys)}
+              onClick={() => void handleTriggerImport(sys)}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[#0EA5E9] hover:bg-sky-50 hover:text-[#0284C7]"
             >
               <Play className="h-3 w-3 fill-current text-[#0EA5E9]" />

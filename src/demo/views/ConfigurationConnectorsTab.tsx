@@ -32,6 +32,7 @@ import {
   type PowerShellOperationKey,
 } from '@/data/connectorCatalogData';
 import { Dialog, Switch, Tabs } from '@/components/ui/Primitives';
+import { ActiveDirectoryOnboardingWizard } from '@/demo/views/ActiveDirectoryOnboardingWizard';
 import { PowerShellPocPanel } from '@/demo/views/PowerShellPocPanel';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
@@ -59,7 +60,7 @@ export function ConfigurationConnectorsTab() {
   const updateConnectorScript = useDemoStore((s) => s.updateConnectorScript);
   const logSecretRevealAudit = useDemoStore((s) => s.logSecretRevealAudit);
 
-  const [mode, setMode] = useState<'registry' | 'powershell-poc'>('registry');
+  const [mode, setMode] = useState<'registry' | 'ad-onboarding' | 'powershell-poc'>('registry');
   const [typeFilter, setTypeFilter] = useState<'all' | ConnectorTypeId>('all');
   const [selectedId, setSelectedId] = useState<string>(
     configuredConnectors[0]?.id ?? ''
@@ -186,6 +187,19 @@ export function ConfigurationConnectorsTab() {
           >
             <Server className="h-3.5 w-3.5" />
             <span>Onboarded Apps &amp; Connectors ({configuredConnectors.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('ad-onboarding')}
+            className={cn(
+              'inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all',
+              mode === 'ad-onboarding'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+            )}
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            <span>Active Directory Onboarding Studio</span>
           </button>
           <button
             type="button"
@@ -399,8 +413,10 @@ export function ConfigurationConnectorsTab() {
         </div>
       </div>
 
-      {/* MODE B: DEDICATED POWERSHELL CONNECTOR ONBOARDING POC */}
-      {mode === 'powershell-poc' ? (
+      {/* MODE B: DEDICATED ACTIVE DIRECTORY ONBOARDING & CATEGORIZATION STUDIO */}
+      {mode === 'ad-onboarding' ? (
+        <ActiveDirectoryOnboardingWizard onClose={() => setMode('registry')} />
+      ) : mode === 'powershell-poc' ? (
         <PowerShellPocPanel
           onPublished={(newId) => {
             setSelectedId(newId);
@@ -534,6 +550,16 @@ export function ConfigurationConnectorsTab() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    {selected.connectorType === 'ldap-ad' && (
+                      <button
+                        type="button"
+                        onClick={() => setMode('ad-onboarding')}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+                      >
+                        <ShieldCheck className="h-3.5 w-3.5" />
+                        <span>AD Mapping &amp; Categorization Studio</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => testConnectorConnection(selected.id)}

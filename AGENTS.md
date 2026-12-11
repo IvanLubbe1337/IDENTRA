@@ -7,9 +7,11 @@ Guidance for coding agents working in this repository (`identra-landing`).
 IDENTRA is a single-page React + Vite frontend showcasing an Identity Governance & Administration (IGA) suite built around the **Identity Process++** framework. It has two top-level modes:
 
 1. **Marketing & Interactive Landing Page** — 5 sections with interactive React Three Fiber 3D canvases (`EcosystemCanvas3D`, `ProcessWheelCanvas3D`), an embedded live Operations Console preview, declarative workflow simulator, rollout roadmap, and an Early Access modal.
-2. **Interactive Live POC Console (`#demo`)** — A full client-side IGA enterprise console with 27 sidebar modules across 7 navigation groups (Overview, Identities, Lifecycle, Access, Governance, Operations, Configuration), 1-click POC scenario runners, global search, and live audit logging.
+2. **Interactive Live POC Console (`#demo`)** — A full enterprise IGA console with 27 sidebar modules across 7 navigation groups (Overview, Identities, Lifecycle, Access, Governance, Operations, Configuration), 1-click POC scenario runners, global search, Active Directory Onboarding Studio, and live audit logging.
 
-All business logic and sample datasets run entirely client-side in memory; there are no backend APIs, environment variables, or `localStorage` persistence.
+The console supports two seamlessly switched data modes:
+- **PostgreSQL Live Mode** (Supabase on Vercel or local on-prem Postgres via `DATABASE_URL`) — Core Spine entities (systems, encrypted connector secrets, AD object categories & mappings, identities, OUs, accounts, resources, resource assignments, import runs, access reviews, governance/SoD findings, and audit logs) hydrate from `/api/bootstrap` and write back to PostgreSQL via `/api/*`.
+- **Local POC Fallback Mode** — When `DATABASE_URL` is not configured, the console falls back cleanly to in-memory seed datasets so the demo remains interactive out of the box.
 
 ## Tech Stack
 
@@ -18,7 +20,8 @@ All business logic and sample datasets run entirely client-side in memory; there
 - **State:** Zustand 5 (`src/store/useSceneStore.ts`, `src/store/useDemoStore.ts`)
 - **3D & Motion:** Three.js 0.175, `@react-three/fiber` 9, `@react-three/drei` 10, `framer-motion` 12, `lenis` 1.2 (smooth scrolling on landing page only)
 - **UI & Icons:** Radix UI (`dialog`, `tabs`, `switch`, `tooltip`) re-exported from `src/components/ui/Primitives.tsx`, `lucide-react`
-- **External Assets:** Google Fonts (`Inter`, `Plus Jakarta Sans`, `JetBrains Mono`) loaded in `index.html`. No runtime HTTP/WebSocket API calls exist in `src/`.
+- **Backend & Database:** PostgreSQL (Supabase or local on-prem) via `pg` + Drizzle ORM (`server/db/schema.ts`), Vercel Serverless catch-all API (`api/[...route].ts`), `zod` request validation, `ldapts` (LDAPS), AES-256-GCM secrets vault + `scrypt` HttpOnly cookie sessions (`server/security/`), `vitest` for server unit tests.
+- **External Assets:** Google Fonts (`Inter`, `Plus Jakarta Sans`, `JetBrains Mono`) loaded in `index.html`. Frontend communicates only with same-origin `/api/*` endpoints (`src/lib/apiClient.ts`).
 
 ## Commands
 
@@ -26,10 +29,16 @@ This repository uses `pnpm` (`pnpm-lock.yaml`). Run commands from the project ro
 
 ```bash
 pnpm install        # Install dependencies
-pnpm dev            # Start Vite dev server
-pnpm typecheck      # Run TypeScript type-checking (tsc --noEmit)
+pnpm dev            # Start Vite dev server (proxies /api -> 127.0.0.1:3001)
+pnpm dev:api        # Start local API server (tsx server/localApiServer.ts)
+pnpm test           # Run Vitest unit tests (vault, AD parser/categorizer/mapper)
+pnpm typecheck      # Run TypeScript type-checking across src/, server/, api/
 pnpm build          # Type-check and build production bundle (tsc --noEmit && vite build)
 pnpm preview        # Preview production build locally
+pnpm db:generate    # Generate Drizzle SQL migrations into server/db/migrations/
+pnpm db:push        # Push schema directly to PostgreSQL (DATABASE_URL)
+pnpm db:migrate     # Apply SQL migrations to PostgreSQL
+pnpm db:seed        # Seed demo-sandbox + production-corp tenants and AD sample import
 ```
 
 - Always run `pnpm typecheck` (or `pnpm build`) after edits. `tsconfig.json` enforces `strict: true`, `noUnusedLocals: true`, `noUnusedParameters: true`, and `noFallthroughCasesInSwitch: true`.
@@ -42,16 +51,36 @@ pnpm preview        # Preview production build locally
 ├── index.html                        # Entry HTML, metadata, Google Fonts
 ├── package.json                      # Dependencies & scripts
 ├── pnpm-lock.yaml                    # Package lockfile
-├── tsconfig.json                     # Strict TS config & @/* path alias
-├── vite.config.ts                    # Vite plugins, @ alias, manualChunks
+├── tsconfig.json                     # Strict TS config & @/* path alias (covers src, server, api)
+├── vite.config.ts                    # Vite plugins, @ alias, manualChunks, /api dev proxy
+├── vercel.json                       # Vercel rewrite (/api/* -> api/[...route].ts)
+├── drizzle.config.ts                 # Drizzle Kit PostgreSQL migration config
+├── docker-compose.yml                # Optional local on-prem PostgreSQL 16 container
+├── .env.example                      # DATABASE_URL, IDENTRA_MASTER_KEY, ADMIN bootstrap env vars
+├── docs/
+│   └── DATABASE_SCHEMA.md            # Documented 16-table PostgreSQL schema & security/perf notes
+├── api/
+│   └── [...route].ts                 # Single Vercel serverless catch-all entrypoint
+├── server/
+│   ├── http.ts                       # Node/Vercel request/response & security header helpers
+│   ├── localApiServer.ts             # Local dev HTTP server on :3001
+│   ├── db/                           # Drizzle schema (16 tables), pg.Pool client, seed, migrations/
+│   ├── security/                     # AES-256-GCM vault, HMAC signing, scrypt auth, RBAC, rate limiter
+│   ├── ad/                           # RFC 4515 escape, LDIF/JSON parser, categorizer, mapper, LDAPS, import pipeline, PS1 generator
+│   ├── routes/                       # Router, auth/systems/AD onboarding routes, governance/reviews routes
+│   └── __tests__/                    # Vitest tests for vault & AD engine
 └── src/
     ├── main.tsx                      # React root mount (StrictMode)
     ├── App.tsx                       # Top-level landing vs #demo switcher + Lenis scroll
     ├── index.css                     # Tailwind v4 @import, @theme tokens, utility classes/animations
     ├── lib/
-    │   └── cn.ts                     # clsx + tailwind-merge helper
+    │   ├── cn.ts                     # clsx + tailwind-merge helper
+    │   ├── apiClient.ts              # Typed same-origin /api/* client
+    │   └── dbHydrator.ts             # Maps /api/bootstrap PostgreSQL payload into useDemoStore
     ├── components/
     │   ├── ui/Primitives.tsx         # Radix re-exports (Dialog, Tabs, Switch, Tooltip), IdentraMark, SectionEyebrow
+    │   ├── ui/BulkTablePrimitives.tsx# Reusable bulk selection, paging, and enterprise triage toolbar
+    │   ├── AuthTenantBar.tsx         # Live DB status indicator & Admin Sign-In dialog
     │   ├── Navbar.tsx                # Sticky top nav with section smooth-scroll, Live Demo & Early Access triggers
     │   ├── HeroSection.tsx           # Hero editorial + synced 3D ecosystem clarity card
     │   ├── OperationsShowcaseSection.tsx  # Interactive white-mode Operations Console preview

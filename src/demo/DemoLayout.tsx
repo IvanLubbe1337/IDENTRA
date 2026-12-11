@@ -47,6 +47,7 @@ import {
   type DatasetScaleMode,
 } from '@/data/bulkScaleData';
 import { IdentraMark } from '@/components/ui/Primitives';
+import { AuthTenantBar } from '@/components/AuthTenantBar';
 import { useDemoStore } from '@/store/useDemoStore';
 import { useSceneStore } from '@/store/useSceneStore';
 import { DashboardView } from '@/demo/views/DashboardView';
@@ -184,6 +185,12 @@ export function DemoLayout() {
   const resetAllDemoData = useDemoStore((s) => s.resetAllDemoData);
   const datasetScale = useDemoStore((s) => s.datasetScale);
   const setDatasetScale = useDemoStore((s) => s.setDatasetScale);
+  const hydrateFromDatabase = useDemoStore((s) => s.hydrateFromDatabase);
+
+  // Hydrate Core Spine from PostgreSQL on entering the console (falls back gracefully if DATABASE_URL not set)
+  useEffect(() => {
+    void hydrateFromDatabase();
+  }, [hydrateFromDatabase]);
 
   const pendingReviews = useDemoStore(
     (s) => s.reviews.filter((r) => r.decision === 'Pending').length
@@ -540,12 +547,7 @@ export function DemoLayout() {
                 )}
               </button>
 
-              <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 sm:flex">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#0EA5E9] font-mono text-[10px] font-bold text-white">
-                  AA
-                </span>
-                <span className="text-xs font-medium text-slate-700">Administrator</span>
-              </div>
+              <AuthTenantBar />
             </div>
           </div>
 

@@ -5,9 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:api": "tsx server/localApiServer.ts",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
+    "db:push": "drizzle-kit push",
+    "db:seed": "tsx server/db/seed.ts"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.6",
@@ -18,24 +24,33 @@
     "@react-three/fiber": "^9.8.2",
     "@react-three/postprocessing": "^3.2.2",
     "clsx": "^2.1.1",
+    "drizzle-orm": "^0.41.0",
     "framer-motion": "^12.4.7",
+    "ldapts": "^7.4.0",
     "lenis": "^1.2.3",
     "lucide-react": "^0.510.0",
+    "pg": "^8.14.1",
     "postprocessing": "^6.36.7",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwind-merge": "^3.0.2",
     "three": "^0.175.0",
+    "zod": "^3.24.2",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.0",
+    "@types/node": "^22.13.10",
+    "@types/pg": "^8.11.11",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
     "@types/three": "^0.175.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "drizzle-kit": "^0.30.6",
     "tailwindcss": "^4.1.0",
+    "tsx": "^4.19.3",
     "typescript": "^5.8.2",
-    "vite": "^6.2.2"
+    "vite": "^6.2.2",
+    "vitest": "^3.1.1"
   }
 }
