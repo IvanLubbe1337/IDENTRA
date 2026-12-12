@@ -6,7 +6,7 @@ IDENTRA uses **standard PostgreSQL** via **Drizzle ORM** (`server/db/schema.ts`)
 
 ## Design Principles
 
-1. **Simple, Normalized Core (16 tables)** — Zero polymorphic join hacks; every foreign key is enforced by PostgreSQL.
+1. **Simple, Normalized Core (17 tables)** — Zero polymorphic join hacks; every foreign key is enforced by PostgreSQL, and all tables enable Row Level Security (`ENABLE ROW LEVEL SECURITY`) with `anon`/`authenticated` PostgREST access revoked on Supabase.
 2. **Strict Multi-Tenant Isolation** — Every domain table carries a `tenant_id` foreign key and composite indexes starting with `tenant_id`.
 3. **Vault Isolation** — Connector credentials live exclusively in `system_secrets` encrypted with **AES-256-GCM** + per-row IV + AAD (`tenantId:systemId:secretKey`). Standard `GET /api/systems` queries never read ciphertexts.
 4. **Enterprise Scale Ready** — Composite indexes support fast paginated filtering across 10,000–100,000+ accounts, resources, assignments, reviews, and governance findings, and AD imports use batched `INSERT ... ON CONFLICT DO UPDATE` upserts.
@@ -31,6 +31,7 @@ erDiagram
   systems ||--o{ resources : discovers
   systems ||--o{ resource_assignments : tracks
   systems ||--o{ import_runs : runs
+  systems ||--o{ provisioning_jobs : executes
 
   identities ||--o{ accounts : correlates
   identities ||--o{ resource_assignments : effective_access
@@ -65,6 +66,9 @@ erDiagram
 - **`access_reviews`**: Indexed certification cases supporting server-side paging & single-transaction bulk decisions.
 - **`governance_findings`**: Unified table for Governance Assurance (`finding_kind = 'assurance'`) and SoD/Policy (`finding_kind = 'sod'`) findings, supporting bulk remediation, compensating controls, stewards, and expiring exceptions.
 - **`audit_logs`**: Append-only immutable audit trail linked to batch codes and actor user IDs.
+
+### 5. Outbound Provisioning Queue
+- **`provisioning_jobs`** (`id`, `tenant_id`, `system_id`, `job_code`, `identity_id`, `account_id`, `resource_id`, `identity_name`, `identity_email`, `target_object_name`, `operation`, `status`, `execution_mode`, `triggered_by`, `request_method`, `request_url`, `request_payload_json`, `response_status`, `response_body_json`, `mappings_json`, `attempt_count`, `duration_ms`, `error_message`, `created_at`, `executed_at`): Persists both **Simulation Mode (Dry-Run)** previews and **Live Target Write** executions for Microsoft Entra ID / Graph, SCIM 2.0, and Custom REST API connectors. Raw auth headers/tokens are never persisted.
 
 ---
 

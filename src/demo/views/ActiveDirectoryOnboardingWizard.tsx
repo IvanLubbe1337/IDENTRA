@@ -396,7 +396,13 @@ export function ActiveDirectoryOnboardingWizard({
           overrideConfig: { url: ldapsUrl, baseDn, bindDn, rejectUnauthorized },
           overrideBindPassword: bindPassword || undefined,
         });
-        setTestOutput(res.result);
+        setTestOutput({
+          success: res.result.success,
+          latencyMs: res.result.latencyMs,
+          tlsProtocol: res.result.tlsProtocol ?? 'TLS 1.3',
+          logLines: res.result.logLines ?? (res.result.error ? [res.result.error] : []),
+          networkHint: res.result.networkHint,
+        });
         setBanner({
           tone: res.result.success ? 'emerald' : 'sky',
           text: res.result.success

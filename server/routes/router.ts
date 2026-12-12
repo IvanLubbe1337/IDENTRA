@@ -27,6 +27,17 @@ import {
   handleSignedPushIngest,
   handleTestSystemConnection,
 } from './systemsRoutes';
+import {
+  handleApiPreviewOrImport,
+  handleCreateProvisioningJob,
+  handleDiscardProvisioningJob,
+  handleDiscoverApiSchema,
+  handleExecuteProvisioningJob,
+  handleGetApiConfig,
+  handleListApiPresets,
+  handleListProvisioningJobs,
+  handlePutApiConfig,
+} from './apiConnectorRoutes';
 
 export async function handleApiRequest(req: ApiRequest, res: ServerResponse): Promise<void> {
   const method = (req.method ?? 'GET').toUpperCase();
@@ -74,13 +85,47 @@ export async function handleApiRequest(req: ApiRequest, res: ServerResponse): Pr
       return;
     }
 
-    // Systems & Active Directory Onboarding
+    // Systems & Active Directory / API / SCIM / Entra ID Onboarding
+    if (pathname === '/api/systems/presets' && method === 'GET') {
+      await handleListApiPresets(req, res);
+      return;
+    }
     if (pathname === '/api/systems' && method === 'GET') {
       await handleListSystems(req, res);
       return;
     }
     if (pathname === '/api/systems' && method === 'POST') {
       await handleCreateSystem(req, res);
+      return;
+    }
+
+    const sysApiConfigMatch = pathname.match(/^\/api\/systems\/([^/]+)\/api-config$/);
+    if (sysApiConfigMatch) {
+      if (method === 'GET') {
+        await handleGetApiConfig(req, res, sysApiConfigMatch[1]);
+        return;
+      }
+      if (method === 'PUT') {
+        await handlePutApiConfig(req, res, sysApiConfigMatch[1]);
+        return;
+      }
+    }
+
+    const sysDiscoverMatch = pathname.match(/^\/api\/systems\/([^/]+)\/discover$/);
+    if (sysDiscoverMatch && method === 'POST') {
+      await handleDiscoverApiSchema(req, res, sysDiscoverMatch[1]);
+      return;
+    }
+
+    const sysApiPreviewMatch = pathname.match(/^\/api\/systems\/([^/]+)\/api-preview$/);
+    if (sysApiPreviewMatch && method === 'POST') {
+      await handleApiPreviewOrImport(req, res, sysApiPreviewMatch[1], true);
+      return;
+    }
+
+    const sysApiImportMatch = pathname.match(/^\/api\/systems\/([^/]+)\/api-import$/);
+    if (sysApiImportMatch && method === 'POST') {
+      await handleApiPreviewOrImport(req, res, sysApiImportMatch[1], false);
       return;
     }
 
@@ -157,6 +202,24 @@ export async function handleApiRequest(req: ApiRequest, res: ServerResponse): Pr
     const revokeAssignMatch = pathname.match(/^\/api\/assignments\/([^/]+)\/revoke$/);
     if (revokeAssignMatch && method === 'POST') {
       await handleRevokeAssignment(req, res, revokeAssignMatch[1]);
+      return;
+    }
+    if (pathname === '/api/provisioning/jobs' && method === 'GET') {
+      await handleListProvisioningJobs(req, res);
+      return;
+    }
+    if (pathname === '/api/provisioning/jobs' && method === 'POST') {
+      await handleCreateProvisioningJob(req, res);
+      return;
+    }
+    const provExecMatch = pathname.match(/^\/api\/provisioning\/jobs\/([^/]+)\/execute$/);
+    if (provExecMatch && method === 'POST') {
+      await handleExecuteProvisioningJob(req, res, provExecMatch[1]);
+      return;
+    }
+    const provDiscardMatch = pathname.match(/^\/api\/provisioning\/jobs\/([^/]+)\/discard$/);
+    if (provDiscardMatch && method === 'POST') {
+      await handleDiscardProvisioningJob(req, res, provDiscardMatch[1]);
       return;
     }
     if (pathname === '/api/imports' && method === 'GET') {

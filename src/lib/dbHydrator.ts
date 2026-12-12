@@ -6,6 +6,7 @@ import type {
   DemoNonHuman,
   DemoOrganizationalUnit,
   DemoPerson,
+  DemoProvisioningJob,
   DemoReviewItem,
   DemoTargetAccount,
 } from '@/data/demoSampleData';
@@ -29,6 +30,7 @@ export function mapBootstrapToStorePatch(data: BootstrapResponse): {
   reviews: DemoReviewItem[];
   policyViolations: DemoPolicyViolation[];
   auditLog: DemoAuditEntry[];
+  provisioningJobs: DemoProvisioningJob[];
 } {
   const sysNameById = new Map(data.systems.map((s) => [s.id, s.name]));
   const identityById = new Map(
@@ -413,6 +415,53 @@ export function mapBootstrapToStorePatch(data: BootstrapResponse): {
     target: String(a.target ?? ''),
   }));
 
+  const mapDbProvOp = (op: string): DemoProvisioningJob['operation'] => {
+    if (op === 'Create Account' || op === 'Grant Entitlement') return 'Create';
+    if (op === 'Delete Account' || op === 'Revoke Entitlement') return 'Delete';
+    return 'Update';
+  };
+
+  const mapDbProvStatus = (st: string): DemoProvisioningJob['status'] => {
+    if (st === 'Completed') return 'Completed';
+    if (st === 'Failed') return 'Failed';
+    return 'Simulation Mode';
+  };
+
+  const provisioningJobs: DemoProvisioningJob[] = (data.provisioningJobs ?? [])
+    .filter((j) => j.status !== 'Discarded')
+    .map((j) => ({
+      id: j.id,
+      jobCode: j.jobCode,
+      identity: j.identityName,
+      identityEmail: j.identityEmail,
+      entitlementOrRole: `${j.operation}: ${j.targetObjectName}`,
+      application: j.systemName ?? sysNameById.get(j.systemId) ?? 'Target API',
+      operation: mapDbProvOp(j.operation),
+      rawOperation: j.operation,
+      status: mapDbProvStatus(j.status),
+      triggeredBy: j.triggeredBy,
+      timestamp: j.executedAt
+        ? new Date(j.executedAt).toTimeString().slice(0, 8)
+        : j.createdAt
+          ? new Date(j.createdAt).toTimeString().slice(0, 8)
+          : '',
+      durationMs: j.durationMs ?? null,
+      errorMessage: j.errorMessage ?? undefined,
+      mappings: (j.mappingsJson ?? []).map((m) => ({
+        attribute: m.attribute,
+        before: m.before,
+        after: m.after,
+        rule: m.sourceRule,
+      })),
+      systemId: j.systemId,
+      isDbBacked: true,
+      requestMethod: j.requestMethod,
+      requestUrl: j.requestUrl,
+      responseStatus: j.responseStatus ?? null,
+      requestPayload: j.requestPayloadJson ?? null,
+      responseBody: j.responseBodyJson ?? null,
+    }));
+
   return {
     applications,
     people,
@@ -425,5 +474,6 @@ export function mapBootstrapToStorePatch(data: BootstrapResponse): {
     reviews,
     policyViolations,
     auditLog,
+    provisioningJobs,
   };
 }

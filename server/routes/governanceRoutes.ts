@@ -11,12 +11,14 @@ import {
   identities,
   importRuns,
   orgUnits,
+  provisioningJobs,
   resourceAssignments,
   resources,
   systems,
   systemSecrets,
   tenants,
 } from '../db/schema';
+import { createAndMaybeExecuteProvisioningJob } from '../connectors/provisioningEngine';
 import { getQueryParam, readJsonBody, sendJson, type ApiRequest } from '../http';
 import {
   checkRateLimit,
@@ -211,6 +213,7 @@ export async function handleBootstrap(req: ApiRequest, res: ServerResponse): Pro
     reviewRows,
     findingRows,
     auditRows,
+    provJobRows,
   ] = await Promise.all([
     db.select().from(systems).where(eq(systems.tenantId, tid)),
     db
@@ -252,6 +255,12 @@ export async function handleBootstrap(req: ApiRequest, res: ServerResponse): Pro
       .where(eq(auditLogs.tenantId, tid))
       .orderBy(desc(auditLogs.createdAt))
       .limit(100),
+    db
+      .select()
+      .from(provisioningJobs)
+      .where(eq(provisioningJobs.tenantId, tid))
+      .orderBy(desc(provisioningJobs.createdAt))
+      .limit(200),
   ]);
 
   const secretsBySys = new Map<string, typeof secretMetaRows>();
@@ -280,6 +289,7 @@ export async function handleBootstrap(req: ApiRequest, res: ServerResponse): Pro
     accessReviews: reviewRows,
     findings: findingRows,
     auditLogs: auditRows,
+    provisioningJobs: provJobRows,
   });
 }
 
@@ -380,8 +390,82 @@ export async function handleBulkReviews(req: ApiRequest, res: ServerResponse): P
         decisionReason: decision === 'Pending' ? null : `${reason} [${batchCode}]`,
       })
       .where(and(...conds))
-      .returning({ id: accessReviews.id });
+      .returning({
+        id: accessReviews.id,
+        identityId: accessReviews.identityId,
+        identityName: accessReviews.identityName,
+        application: accessReviews.application,
+        roleOrEntitlement: accessReviews.roleOrEntitlement,
+        technicalId: accessReviews.technicalId,
+      });
     updatedCount = resRows.length;
+
+    // Auto-enqueue Revoke Entitlement provisioning jobs for onboarded API / Entra / SCIM systems
+    if (decision === 'Revoked' && resRows.length > 0) {
+      const apiSystems = await db
+        .select()
+        .from(systems)
+        .where(eq(systems.tenantId, ctx.tenantId));
+      const apiSysByName = new Map(
+        apiSystems
+          .filter(
+            (s) =>
+              (s.connectorType === 'entra-id' ||
+                s.connectorType === 'scim' ||
+                s.connectorType === 'rest-api') &&
+              s.provisioningMode !== 'Read-Only Import'
+          )
+          .map((s) => [s.name.toLowerCase(), s])
+      );
+
+      for (const rev of resRows.slice(0, 25)) {
+        const matchedSys = apiSysByName.get(rev.application.toLowerCase());
+        if (!matchedSys) continue;
+        try {
+          const [matchedAcc] = rev.identityId
+            ? await db
+                .select()
+                .from(accounts)
+                .where(
+                  and(
+                    eq(accounts.tenantId, ctx.tenantId),
+                    eq(accounts.systemId, matchedSys.id),
+                    eq(accounts.identityId, rev.identityId)
+                  )
+                )
+                .limit(1)
+            : [];
+          const [matchedRes] = await db
+            .select()
+            .from(resources)
+            .where(
+              and(
+                eq(resources.tenantId, ctx.tenantId),
+                eq(resources.systemId, matchedSys.id),
+                eq(resources.name, rev.roleOrEntitlement)
+              )
+            )
+            .limit(1);
+
+          await createAndMaybeExecuteProvisioningJob(db, {
+            tenantId: ctx.tenantId,
+            systemId: matchedSys.id,
+            operation: 'Revoke Entitlement',
+            identityId: rev.identityId,
+            accountId: matchedAcc?.id ?? null,
+            resourceId: matchedRes?.id ?? null,
+            identityOverride: { displayName: rev.identityName },
+            resourceExternalIdOverride: matchedRes?.externalId ?? rev.technicalId,
+            targetObjectName: rev.roleOrEntitlement,
+            triggeredBy: `Access Review Revocation (${batchCode})`,
+            actorName: actor,
+            actorUserId: ctx.user?.id ?? null,
+          });
+        } catch {
+          // Best-effort enqueue so review certification batch never fails on downstream connector error
+        }
+      }
+    }
   }
 
   await db.insert(auditLogs).values({
@@ -621,6 +705,38 @@ export async function handleRevokeAssignment(
     return;
   }
 
+  let provisioningJobId: string | null = null;
+  const [sys] = await db
+    .select()
+    .from(systems)
+    .where(and(eq(systems.id, updated.systemId), eq(systems.tenantId, ctx.tenantId)))
+    .limit(1);
+
+  if (
+    sys &&
+    (sys.connectorType === 'entra-id' ||
+      sys.connectorType === 'scim' ||
+      sys.connectorType === 'rest-api') &&
+    sys.provisioningMode !== 'Read-Only Import'
+  ) {
+    try {
+      const provRes = await createAndMaybeExecuteProvisioningJob(db, {
+        tenantId: ctx.tenantId,
+        systemId: sys.id,
+        operation: 'Revoke Entitlement',
+        identityId: updated.identityId,
+        accountId: updated.accountId,
+        resourceId: updated.resourceId,
+        triggeredBy: 'Direct Assignment Revocation',
+        actorName: ctx.user?.displayName ?? 'Demo Administrator',
+        actorUserId: ctx.user?.id ?? null,
+      });
+      provisioningJobId = provRes.job.id;
+    } catch {
+      // Keep local assignment revocation even if outbound provisioning fails
+    }
+  }
+
   await db.insert(auditLogs).values({
     tenantId: ctx.tenantId,
     actor: ctx.user?.displayName ?? 'Demo Administrator',
@@ -631,7 +747,7 @@ export async function handleRevokeAssignment(
     target: assignmentId,
   });
 
-  sendJson(res, 200, { assignment: updated });
+  sendJson(res, 200, { assignment: updated, provisioningJobId });
 }
 
 export async function handleListImports(req: ApiRequest, res: ServerResponse): Promise<void> {

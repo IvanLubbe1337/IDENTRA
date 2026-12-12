@@ -9,6 +9,7 @@ import {
   auditLogs,
   governanceFindings,
   identities,
+  provisioningJobs,
   systemMappings,
   systemObjectCategories,
   systems,
@@ -20,6 +21,8 @@ import { encryptSecret, generateRandomTokenHex } from '../security/vault';
 import { DEFAULT_AD_MAPPINGS, DEFAULT_AD_OBJECT_CATEGORIES } from '../ad/categorizer';
 import { SAMPLE_AD_DIRECTORY_SNAPSHOT } from '../ad/ldifParser';
 import { runAdImportPipeline } from '../ad/importPipeline';
+import { ENTRA_ID_PRESET, SCIM_2_PRESET } from '../connectors/presets';
+import { runApiImportPipeline } from '../connectors/apiImportPipeline';
 import {
   INITIAL_DEMO_PEOPLE,
   INITIAL_DEMO_NON_HUMAN,
@@ -45,7 +48,7 @@ async function seedTenant() {
             'tenants','app_users','sessions','systems','system_secrets',
             'system_object_categories','system_mappings','identities','org_units',
             'accounts','resources','resource_assignments','import_runs',
-            'access_reviews','governance_findings','audit_logs'
+            'access_reviews','governance_findings','audit_logs','provisioning_jobs'
           )
       LOOP
         EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
@@ -147,25 +150,39 @@ async function seedTenant() {
     {
       code: 'CONN-ENTRA-01',
       name: 'Microsoft Entra ID',
-      description: 'Cloud IdP, M365 license SKUs, security groups & Graph delta sync.',
+      description: 'Cloud IdP, M365 license SKUs, security groups, Tier-0 roles & Graph v1.0 provisioning.',
       connectorType: 'entra-id' as const,
       category: 'IdP',
       tier: 'Tier-0',
       environment: 'Production',
       status: 'Connected' as const,
-      provisioningMode: 'Live Target Write' as const,
+      provisioningMode: 'Simulation Mode (Dry-Run)' as const,
       authoritativeSource: false,
       owner: 'Sarah Jenkins',
-      configJson: {
-        tenantDomain: 'identra.onmicrosoft.com',
-        graphBaseUrl: 'https://graph.microsoft.com/v1.0',
-      },
+      configJson: ENTRA_ID_PRESET.config as unknown as Record<string, unknown>,
       secrets: [
         {
           key: 'connection_string',
           value: 'https://graph.microsoft.com/v1.0/tenants/identra-demo?auth=client_credentials',
         },
         { key: 'client_secret', value: 'SeededEntraClientSecret!2026' },
+      ],
+    },
+    {
+      code: 'CONN-SCIM-01',
+      name: 'Okta Workforce (SCIM 2.0)',
+      description: 'RFC 7644 SCIM 2.0 SaaS application supporting /Users, /Groups & PatchOp provisioning.',
+      connectorType: 'scim' as const,
+      category: 'SaaS',
+      tier: 'Tier-1',
+      environment: 'Production',
+      status: 'Connected' as const,
+      provisioningMode: 'Simulation Mode (Dry-Run)' as const,
+      authoritativeSource: false,
+      owner: 'Priya Nair',
+      configJson: SCIM_2_PRESET.config as unknown as Record<string, unknown>,
+      secrets: [
+        { key: 'bearer_token', value: 'SeededScimBearerToken!2026' },
       ],
     },
     {
@@ -189,6 +206,8 @@ async function seedTenant() {
   ];
 
   let adSystemId: string | null = null;
+  let entraSystemId: string | null = null;
+  let scimSystemId: string | null = null;
 
   for (const s of seedSystems) {
     const [inserted] = await db
@@ -215,6 +234,8 @@ async function seedTenant() {
       .returning();
 
     if (s.connectorType === 'ldap-ad') adSystemId = inserted.id;
+    if (s.connectorType === 'entra-id') entraSystemId = inserted.id;
+    if (s.connectorType === 'scim') scimSystemId = inserted.id;
 
     for (const sec of s.secrets) {
       const env = encryptSecret(sec.value, {
@@ -283,6 +304,34 @@ async function seedTenant() {
           isSensitive: m.isSensitive,
           required: m.required,
         }))
+      );
+    }
+  }
+
+  // 4b. Seed Default Entra ID & SCIM 2.0 Categorization & Mapping Rules if missing
+  for (const [sysId, preset] of [
+    [entraSystemId, ENTRA_ID_PRESET],
+    [scimSystemId, SCIM_2_PRESET],
+  ] as const) {
+    if (!sysId) continue;
+    const existingCats = await db
+      .select({ id: systemObjectCategories.id })
+      .from(systemObjectCategories)
+      .where(eq(systemObjectCategories.systemId, sysId))
+      .limit(1);
+    if (existingCats.length === 0) {
+      await db.insert(systemObjectCategories).values(
+        preset.categories.map((c) => ({ tenantId, systemId: sysId, ...c }))
+      );
+    }
+    const existingMaps = await db
+      .select({ id: systemMappings.id })
+      .from(systemMappings)
+      .where(eq(systemMappings.systemId, sysId))
+      .limit(1);
+    if (existingMaps.length === 0) {
+      await db.insert(systemMappings).values(
+        preset.mappings.map((m) => ({ tenantId, systemId: sysId, ...m }))
       );
     }
   }
@@ -368,7 +417,7 @@ async function seedTenant() {
     .values(identityRows)
     .onConflictDoNothing({ target: [identities.tenantId, identities.externalKey] });
 
-  // 6. Execute Real AD Import Pipeline on Sample Snapshot (populates org_units, accounts, resources, assignments, import_runs!)
+  // 6. Execute Real AD + Entra ID + SCIM 2.0 Import Pipelines on Sample Snapshots
   if (adSystemId) {
     await runAdImportPipeline(db, {
       tenantId,
@@ -379,6 +428,85 @@ async function seedTenant() {
       actorUserId: adminUser?.id ?? null,
       dryRun: false,
     });
+  }
+  if (entraSystemId) {
+    await runApiImportPipeline(db, {
+      tenantId,
+      systemId: entraSystemId,
+      sourceMode: 'sample_snapshot',
+      actorName: 'Seed Bootstrap (Microsoft Graph)',
+      actorUserId: adminUser?.id ?? null,
+      dryRun: false,
+    });
+  }
+  if (scimSystemId) {
+    await runApiImportPipeline(db, {
+      tenantId,
+      systemId: scimSystemId,
+      sourceMode: 'sample_snapshot',
+      actorName: 'Seed Bootstrap (SCIM 2.0)',
+      actorUserId: adminUser?.id ?? null,
+      dryRun: false,
+    });
+  }
+
+  // 6b. Seed Initial Outbound Provisioning Jobs (Simulation Mode previews)
+  if (entraSystemId && scimSystemId) {
+    await db
+      .insert(provisioningJobs)
+      .values([
+        {
+          tenantId,
+          systemId: entraSystemId,
+          jobCode: 'PRV-2026-8801',
+          identityName: 'Liam External (B2B Consultant)',
+          identityEmail: 'liam@partner.io',
+          targetObjectName: 'Global Administrator',
+          operation: 'Revoke Entitlement',
+          status: 'Simulation Mode',
+          executionMode: 'dry_run',
+          triggeredBy: 'Tier-0 Guest Drift Policy (GA-CTRL-01)',
+          requestMethod: 'DELETE',
+          requestUrl:
+            'https://graph.microsoft.com/v1.0/groups/ent-role-ga/members/ent-u-004/$ref',
+          requestPayloadJson: null,
+          mappingsJson: [
+            {
+              attribute: 'membership',
+              before: 'Global Administrator',
+              after: null,
+              sourceRule: 'Provisioning Operation: Revoke Entitlement',
+            },
+          ],
+        },
+        {
+          tenantId,
+          systemId: scimSystemId,
+          jobCode: 'PRV-2026-8802',
+          identityName: 'Legacy Vendor Account',
+          identityEmail: 'orphan.contractor@vendor.io',
+          targetObjectName: 'orphan.contractor@vendor.io',
+          operation: 'Disable Account',
+          status: 'Simulation Mode',
+          executionMode: 'dry_run',
+          triggeredBy: 'Orphaned SCIM Account Quarantine',
+          requestMethod: 'PATCH',
+          requestUrl: 'https://api.example-saas.com/scim/v2/Users/scim-u-103',
+          requestPayloadJson: {
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+            Operations: [{ op: 'replace', path: 'active', value: false }],
+          },
+          mappingsJson: [
+            {
+              attribute: 'accountStatus',
+              before: 'active',
+              after: 'disabled',
+              sourceRule: 'Provisioning Operation: Disable Account',
+            },
+          ],
+        },
+      ])
+      .onConflictDoNothing({ target: [provisioningJobs.tenantId, provisioningJobs.jobCode] });
   }
 
   // 7. Seed Access Reviews

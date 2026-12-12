@@ -37,6 +37,8 @@ import {
 import { parseAdExportPayload, SAMPLE_AD_DIRECTORY_SNAPSHOT } from '../ad/ldifParser';
 import { runAdImportPipeline } from '../ad/importPipeline';
 import { buildAdCollectorPowerShellScript } from '../ad/collectorTemplate';
+import { getPresetForConnectorType } from '../connectors/presets';
+import { testApiConnectorConnection } from './apiConnectorRoutes';
 
 const createSystemSchema = z.object({
   name: z.string().min(2).max(120),
@@ -245,7 +247,7 @@ export async function handleCreateSystem(req: ApiRequest, res: ServerResponse): 
     });
   }
 
-  // Seed default AD categorization & mapping rules automatically for new AD systems
+  // Seed default categorization & mapping rules automatically for AD and API connectors
   if (data.connectorType === 'ldap-ad') {
     await Promise.all([
       db.insert(systemObjectCategories).values(
@@ -257,6 +259,28 @@ export async function handleCreateSystem(req: ApiRequest, res: ServerResponse): 
       ),
       db.insert(systemMappings).values(
         DEFAULT_AD_MAPPINGS.map((m) => ({
+          tenantId: ctx.tenantId,
+          systemId: created.id,
+          ...m,
+        }))
+      ),
+    ]);
+  } else if (
+    data.connectorType === 'entra-id' ||
+    data.connectorType === 'scim' ||
+    data.connectorType === 'rest-api'
+  ) {
+    const preset = getPresetForConnectorType(data.connectorType);
+    await Promise.all([
+      db.insert(systemObjectCategories).values(
+        preset.categories.map((c) => ({
+          tenantId: ctx.tenantId,
+          systemId: created.id,
+          ...c,
+        }))
+      ),
+      db.insert(systemMappings).values(
+        preset.mappings.map((m) => ({
           tenantId: ctx.tenantId,
           systemId: created.id,
           ...m,
@@ -439,9 +463,35 @@ export async function handleTestSystemConnection(
   const body = await readJsonBody<{
     overrideConfig?: Record<string, unknown>;
     overrideBindPassword?: string;
+    overrideSecrets?: Record<string, string>;
   }>(req);
 
   const mergedConfig = { ...sys.configJson, ...(body.overrideConfig ?? {}) };
+
+  if (
+    sys.connectorType === 'entra-id' ||
+    sys.connectorType === 'scim' ||
+    sys.connectorType === 'rest-api'
+  ) {
+    const result = await testApiConnectorConnection({
+      tenantId: ctx.tenantId,
+      system: sys,
+      overrideConfig: body.overrideConfig,
+      overrideSecrets: body.overrideSecrets,
+    });
+
+    await db
+      .update(systems)
+      .set({
+        lastTestJson: { ...result, testedAt: new Date().toISOString() },
+        status: result.success ? 'Connected' : 'Warning',
+        updatedAt: new Date(),
+      })
+      .where(eq(systems.id, systemId));
+
+    sendJson(res, 200, { result });
+    return;
+  }
 
   if (sys.connectorType === 'ldap-ad') {
     const ldapsCfg = buildLdapsConfig(mergedConfig);

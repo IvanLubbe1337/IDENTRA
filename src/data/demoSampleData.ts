@@ -74,20 +74,22 @@ export interface DemoProvisioningJob {
   identity: string;
   identityEmail: string;
   entitlementOrRole: string;
-  application:
-    | 'Active Directory'
-    | 'Microsoft Entra ID'
-    | 'SAP S/4HANA Finance'
-    | 'AWS Prod Vault'
-    | 'Snowflake PII Lake'
-    | 'Okta Workforce';
+  application: string;
   operation: ProvisioningOperation;
+  rawOperation?: string;
   status: ProvisioningStatus;
   triggeredBy: string;
   timestamp: string;
   durationMs: number | null;
   errorMessage?: string;
   mappings: ProvisioningMapping[];
+  systemId?: string;
+  isDbBacked?: boolean;
+  requestMethod?: string;
+  requestUrl?: string;
+  responseStatus?: number | null;
+  requestPayload?: Record<string, unknown> | null;
+  responseBody?: Record<string, unknown> | null;
 }
 
 export interface IdentityHistoryChange {

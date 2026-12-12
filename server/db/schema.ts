@@ -117,6 +117,25 @@ export const findingStatusEnum = pgEnum('finding_status', [
   'Exception Approved',
 ]);
 
+export const provisioningOperationEnum = pgEnum('provisioning_operation', [
+  'Create Account',
+  'Update Account',
+  'Disable Account',
+  'Enable Account',
+  'Delete Account',
+  'Grant Entitlement',
+  'Revoke Entitlement',
+]);
+
+export const provisioningStatusEnum = pgEnum('provisioning_status', [
+  'Simulation Mode',
+  'Queued',
+  'In Progress',
+  'Completed',
+  'Failed',
+  'Discarded',
+]);
+
 /* ========================================================================== */
 /* 1. Tenants, Users & Sessions (Multi-Tenant Auth & RBAC)                    */
 /* ========================================================================== */
@@ -647,4 +666,64 @@ export const auditLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('audit_logs_tenant_created_idx').on(t.tenantId, t.createdAt)]
+).enableRLS();
+
+/* ========================================================================== */
+/* 5. Outbound Provisioning Queue (Simulation Mode <-> Live Target Write)     */
+/* ========================================================================== */
+
+export interface ProvisioningJobMappingDiff {
+  attribute: string;
+  before: string | null;
+  after: string | null;
+  sourceRule: string;
+}
+
+export const provisioningJobs = pgTable(
+  'provisioning_jobs',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    tenantId: uuid('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    systemId: uuid('system_id')
+      .notNull()
+      .references(() => systems.id, { onDelete: 'cascade' }),
+    jobCode: text('job_code').notNull(),
+    identityId: uuid('identity_id').references(() => identities.id, {
+      onDelete: 'set null',
+    }),
+    accountId: uuid('account_id').references(() => accounts.id, {
+      onDelete: 'set null',
+    }),
+    resourceId: uuid('resource_id').references(() => resources.id, {
+      onDelete: 'set null',
+    }),
+    identityName: text('identity_name').notNull(),
+    identityEmail: text('identity_email').notNull().default(''),
+    targetObjectName: text('target_object_name').notNull(),
+    operation: provisioningOperationEnum('operation').notNull(),
+    status: provisioningStatusEnum('status').notNull().default('Simulation Mode'),
+    executionMode: text('execution_mode').notNull().default('dry_run'), // 'dry_run' | 'live'
+    triggeredBy: text('triggered_by').notNull().default('Manual Action'),
+    requestMethod: text('request_method').notNull().default('POST'),
+    requestUrl: text('request_url').notNull().default(''),
+    requestPayloadJson: jsonb('request_payload_json').$type<Record<string, unknown> | null>(),
+    responseStatus: integer('response_status'),
+    responseBodyJson: jsonb('response_body_json').$type<Record<string, unknown> | null>(),
+    mappingsJson: jsonb('mappings_json')
+      .$type<ProvisioningJobMappingDiff[]>()
+      .notNull()
+      .default([]),
+    attemptCount: integer('attempt_count').notNull().default(0),
+    durationMs: integer('duration_ms'),
+    errorMessage: text('error_message'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    executedAt: timestamp('executed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('prov_jobs_tenant_code_uq').on(t.tenantId, t.jobCode),
+    index('prov_jobs_tenant_status_created_idx').on(t.tenantId, t.status, t.createdAt),
+    index('prov_jobs_system_status_idx').on(t.systemId, t.status),
+  ]
 ).enableRLS();

@@ -6,6 +6,7 @@ import {
   Code2,
   Eye,
   FlaskConical,
+  Plus,
   RefreshCw,
   Send,
   SlidersHorizontal,
@@ -18,16 +19,77 @@ import type {
   ProvisioningStatus,
 } from '@/data/demoSampleData';
 import { Dialog } from '@/components/ui/Primitives';
+import { identraApi, type ApiProvisioningOperationDto } from '@/lib/apiClient';
 import { useDemoStore } from '@/store/useDemoStore';
 import { cn } from '@/lib/cn';
 
 export function ProvisioningEngineView() {
   const jobs = useDemoStore((s) => s.provisioningJobs);
+  const dataSourceMode = useDemoStore((s) => s.dataSourceMode);
+  const dbSystems = useDemoStore((s) => s.dbSystems);
+  const hydrateFromDatabase = useDemoStore((s) => s.hydrateFromDatabase);
   const globalSearch = useDemoStore((s) => s.searchQuery);
   const releaseSimulatedJob = useDemoStore((s) => s.releaseSimulatedJob);
   const releaseSimulatedJobsBatch = useDemoStore((s) => s.releaseSimulatedJobsBatch);
   const discardSimulatedJob = useDemoStore((s) => s.discardSimulatedJob);
   const retryFailedJob = useDemoStore((s) => s.retryFailedJob);
+
+  const apiProvisionableSystems = useMemo(
+    () =>
+      dbSystems.filter(
+        (s) =>
+          s.connectorType === 'entra-id' ||
+          s.connectorType === 'scim' ||
+          s.connectorType === 'rest-api'
+      ),
+    [dbSystems]
+  );
+
+  // New Outbound Provisioning Action Modal state
+  const [newActionOpen, setNewActionOpen] = useState(false);
+  const [draftSysId, setDraftSysId] = useState('');
+  const [draftOp, setDraftOp] = useState<ApiProvisioningOperationDto>('Disable Account');
+  const [draftDisplayName, setDraftDisplayName] = useState('Marcus Sterling');
+  const [draftEmail, setDraftEmail] = useState('marcus.sterling@identra-corp.io');
+  const [draftAccountExtId, setDraftAccountExtId] = useState('ent-u-001');
+  const [draftResourceExtId, setDraftResourceExtId] = useState('ent-g-sec-eng');
+  const [draftTargetLabel, setDraftTargetLabel] = useState('SG-Entra-Engineering-Prod');
+  const [draftForceDryRun, setDraftForceDryRun] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const handleSubmitNewAction = async () => {
+    const targetSystemId = draftSysId || apiProvisionableSystems[0]?.id;
+    if (!targetSystemId) return;
+    setActionBusy(true);
+    setActionError(null);
+    try {
+      const res = await identraApi.createProvisioningJob({
+        systemId: targetSystemId,
+        operation: draftOp,
+        identityOverride: {
+          displayName: draftDisplayName.trim() || 'Target User',
+          email: draftEmail.trim(),
+          upn: draftEmail.trim(),
+        },
+        accountExternalIdOverride: draftAccountExtId.trim() || undefined,
+        resourceExternalIdOverride: draftResourceExtId.trim() || undefined,
+        targetObjectName:
+          draftOp === 'Grant Entitlement' || draftOp === 'Revoke Entitlement'
+            ? draftTargetLabel.trim() || draftResourceExtId.trim()
+            : draftEmail.trim() || draftDisplayName.trim(),
+        triggeredBy: 'Manual Provisioning Action',
+        forceDryRun: draftForceDryRun,
+      });
+      await hydrateFromDatabase();
+      setNewActionOpen(false);
+      setInspectJobId(res.job.id);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Provisioning action failed');
+    } finally {
+      setActionBusy(false);
+    }
+  };
 
   // Clean Primary Filters
   const [statusFilter, setStatusFilter] = useState<'All' | ProvisioningStatus>('All');
@@ -168,23 +230,50 @@ export function ProvisioningEngineView() {
   };
 
   const payloadPreview = inspectedJob
-    ? JSON.stringify(
-        {
-          jobId: inspectedJob.jobCode,
-          mode:
-            inspectedJob.status === 'Simulation Mode'
-              ? 'DRY_RUN_SIMULATION'
-              : 'LIVE_COMMIT',
-          system: inspectedJob.application,
-          operation: inspectedJob.operation.toUpperCase(),
-          principal: inspectedJob.identityEmail,
-          attributes: Object.fromEntries(
-            inspectedJob.mappings.map((m) => [m.attribute, m.after])
-          ),
-        },
-        null,
-        2
-      )
+    ? inspectedJob.isDbBacked
+      ? JSON.stringify(
+          {
+            jobId: inspectedJob.jobCode,
+            mode:
+              inspectedJob.status === 'Simulation Mode'
+                ? 'DRY_RUN_SIMULATION'
+                : 'LIVE_TARGET_WRITE',
+            system: inspectedJob.application,
+            operation: inspectedJob.rawOperation ?? inspectedJob.operation,
+            httpRequest: {
+              method: inspectedJob.requestMethod,
+              url: inspectedJob.requestUrl,
+              body: inspectedJob.requestPayload ?? null,
+            },
+            ...(inspectedJob.responseStatus
+              ? {
+                  httpResponse: {
+                    status: inspectedJob.responseStatus,
+                    body: inspectedJob.responseBody ?? null,
+                  },
+                }
+              : {}),
+          },
+          null,
+          2
+        )
+      : JSON.stringify(
+          {
+            jobId: inspectedJob.jobCode,
+            mode:
+              inspectedJob.status === 'Simulation Mode'
+                ? 'DRY_RUN_SIMULATION'
+                : 'LIVE_COMMIT',
+            system: inspectedJob.application,
+            operation: inspectedJob.operation.toUpperCase(),
+            principal: inspectedJob.identityEmail,
+            attributes: Object.fromEntries(
+              inspectedJob.mappings.map((m) => [m.attribute, m.after])
+            ),
+          },
+          null,
+          2
+        )
     : '';
 
   return (
@@ -196,23 +285,213 @@ export function ProvisioningEngineView() {
             Provisioning Queue
           </h1>
           <p className="mt-0.5 text-sm text-slate-500">
-            Review outgoing identity changes across target systems and release Simulation Mode jobs when ready.
+            Review outgoing identity changes across Entra ID, SCIM 2.0, REST APIs, and AD—release Simulation Mode jobs to live target systems when ready.
           </p>
         </div>
 
-        {filteredSimulatedIds.length > 0 && (
-          <button
-            type="button"
-            onClick={() => releaseSimulatedJobsBatch(filteredSimulatedIds)}
-            className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0EA5E9] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0284C7]"
-          >
-            <Send className="h-3.5 w-3.5" />
-            <span>
-              Release {filteredSimulatedIds.length} Simulated{' '}
-              {filteredSimulatedIds.length === 1 ? 'Job' : 'Jobs'}
-            </span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {dataSourceMode === 'database' && apiProvisionableSystems.length > 0 && (
+            <Dialog.Root open={newActionOpen} onOpenChange={setNewActionOpen}>
+              <Dialog.Trigger asChild>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!draftSysId && apiProvisionableSystems[0]) {
+                      setDraftSysId(apiProvisionableSystems[0].id);
+                    }
+                    setActionError(null);
+                  }}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-slate-800"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>New Provisioning Action</span>
+                </button>
+              </Dialog.Trigger>
+              <Dialog.Portal>
+                <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs" />
+                <Dialog.Content className="fixed top-1/2 left-1/2 z-50 w-[94vw] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">
+                  <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <Dialog.Title className="font-display text-base font-extrabold text-[#0F172A]">
+                        Execute / Simulate API Provisioning Action
+                      </Dialog.Title>
+                      <Dialog.Description className="mt-0.5 text-xs text-slate-500">
+                        Generate an outbound Microsoft Graph, SCIM 2.0, or Custom REST API job in PostgreSQL.
+                      </Dialog.Description>
+                    </div>
+                    <Dialog.Close asChild>
+                      <button
+                        type="button"
+                        className="cursor-pointer rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </Dialog.Close>
+                  </div>
+
+                  <div className="mt-4 space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                          Target System
+                        </label>
+                        <select
+                          value={draftSysId || apiProvisionableSystems[0]?.id || ''}
+                          onChange={(e) => setDraftSysId(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 py-2 font-semibold"
+                        >
+                          {apiProvisionableSystems.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.provisioningMode === 'Live Target Write' ? 'LIVE' : 'SIM'})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                          Lifecycle Operation
+                        </label>
+                        <select
+                          value={draftOp}
+                          onChange={(e) => setDraftOp(e.target.value as ApiProvisioningOperationDto)}
+                          className="mt-1 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-2.5 py-2 font-semibold"
+                        >
+                          <option value="Create Account">Create Account</option>
+                          <option value="Update Account">Update Account</option>
+                          <option value="Disable Account">Disable Account</option>
+                          <option value="Enable Account">Enable Account</option>
+                          <option value="Delete Account">Delete Account</option>
+                          <option value="Grant Entitlement">Grant Entitlement</option>
+                          <option value="Revoke Entitlement">Revoke Entitlement</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                          Identity Name
+                        </label>
+                        <input
+                          type="text"
+                          value={draftDisplayName}
+                          onChange={(e) => setDraftDisplayName(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                          Email / UPN
+                        </label>
+                        <input
+                          type="text"
+                          value={draftEmail}
+                          onChange={(e) => setDraftEmail(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 font-mono"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                          Target Account External ID
+                        </label>
+                        <input
+                          type="text"
+                          value={draftAccountExtId}
+                          onChange={(e) => setDraftAccountExtId(e.target.value)}
+                          placeholder="Graph User ID / SCIM ID"
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 font-mono"
+                        />
+                      </div>
+                      {(draftOp === 'Grant Entitlement' || draftOp === 'Revoke Entitlement') && (
+                        <div>
+                          <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                            Target Group / Role External ID
+                          </label>
+                          <input
+                            type="text"
+                            value={draftResourceExtId}
+                            onChange={(e) => setDraftResourceExtId(e.target.value)}
+                            placeholder="Group GUID / Role ID"
+                            className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 font-mono"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {(draftOp === 'Grant Entitlement' || draftOp === 'Revoke Entitlement') && (
+                      <div>
+                        <label className="block font-mono text-[10px] font-semibold text-slate-500 uppercase">
+                          Entitlement Display Name
+                        </label>
+                        <input
+                          type="text"
+                          value={draftTargetLabel}
+                          onChange={(e) => setDraftTargetLabel(e.target.value)}
+                          className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2"
+                        />
+                      </div>
+                    )}
+
+                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                      <input
+                        type="checkbox"
+                        checked={draftForceDryRun}
+                        onChange={(e) => setDraftForceDryRun(e.target.checked)}
+                        className="accent-amber-600"
+                      />
+                      <span className="font-semibold">
+                        Stage in Simulation Mode (Dry-Run) first so I can inspect the exact HTTP request before releasing live
+                      </span>
+                    </label>
+
+                    {actionError && (
+                      <div className="rounded-xl border border-rose-200 bg-rose-50 p-2.5 font-medium text-rose-700">
+                        {actionError}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4">
+                    <Dialog.Close asChild>
+                      <button
+                        type="button"
+                        className="cursor-pointer rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-600"
+                      >
+                        Cancel
+                      </button>
+                    </Dialog.Close>
+                    <button
+                      type="button"
+                      disabled={actionBusy}
+                      onClick={() => void handleSubmitNewAction()}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#0EA5E9] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0284C7] disabled:opacity-50"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>{actionBusy ? 'Submitting...' : draftForceDryRun ? 'Stage Dry-Run Job' : 'Execute Provisioning'}</span>
+                    </button>
+                  </div>
+                </Dialog.Content>
+              </Dialog.Portal>
+            </Dialog.Root>
+          )}
+
+          {filteredSimulatedIds.length > 0 && (
+            <button
+              type="button"
+              onClick={() => releaseSimulatedJobsBatch(filteredSimulatedIds)}
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-[#0EA5E9] px-4 py-2 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#0284C7]"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>
+                Release {filteredSimulatedIds.length} Simulated{' '}
+                {filteredSimulatedIds.length === 1 ? 'Job' : 'Jobs'}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Status Segmented Tabs + Compact Filter Bar */}

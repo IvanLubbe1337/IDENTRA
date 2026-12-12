@@ -25,19 +25,59 @@ export function ImportsView() {
   const triggerManualImport = useDemoStore((s) => s.triggerManualImport);
   const retryFailedImport = useDemoStore((s) => s.retryFailedImport);
 
+  const [runningSystemId, setRunningSystemId] = useState<string | null>(null);
+  const [importFeedback, setImportFeedback] = useState<string | null>(null);
+
+  const handleRunDbSystemImport = async (sys: (typeof dbSystems)[number]) => {
+    setRunningSystemId(sys.id);
+    setImportFeedback(null);
+    try {
+      if (sys.connectorType === 'ldap-ad') {
+        const res = await identraApi.commitAdImport(sys.id, { sourceMode: 'sample' });
+        await hydrateFromDatabase();
+        setImportFeedback(
+          `Completed AD import (${res.runCode}): ${res.summary.accounts} accounts, ${res.summary.resources} resources.`
+        );
+      } else {
+        // Try live API if a real non-sample URL & creds exist; otherwise run sample snapshot cleanly
+        const cfg = (sys.configJson ?? {}) as Record<string, unknown>;
+        const auth = (cfg.auth ?? {}) as Record<string, unknown>;
+        const hasLiveAuth =
+          (sys.connectorType === 'entra-id' && Boolean(auth.entraTenantId && auth.clientId)) ||
+          (sys.connectorType !== 'entra-id' &&
+            typeof cfg.baseUrl === 'string' &&
+            !cfg.baseUrl.includes('example-saas.com') &&
+            !cfg.baseUrl.includes('identra.internal'));
+        const res = await identraApi.commitApiImport(sys.id, {
+          sourceMode: hasLiveAuth ? 'live_api' : 'sample_snapshot',
+        });
+        await hydrateFromDatabase();
+        setImportFeedback(
+          `Completed ${sys.name} import (${res.runCode}, ${res.sourceMode}): ${res.summary.accounts} accounts, ${res.summary.resources} resources, ${res.summary.assignments} assignments.`
+        );
+      }
+    } catch (err) {
+      setImportFeedback(
+        err instanceof Error ? `Import error for ${sys.name}: ${err.message}` : 'Import failed.'
+      );
+    } finally {
+      setRunningSystemId(null);
+    }
+  };
+
   const handleTriggerImport = async (
     sys: 'Workday HRIS (HR)' | 'Active Directory' | 'Microsoft Entra ID'
   ) => {
-    if (sys === 'Active Directory' && dataSourceMode === 'database') {
-      const adSys = dbSystems.find((s) => s.connectorType === 'ldap-ad');
-      if (adSys) {
-        try {
-          await identraApi.commitAdImport(adSys.id, { sourceMode: 'sample' });
-          await hydrateFromDatabase();
-          return;
-        } catch {
-          // fall through to local trigger if needed
-        }
+    if (dataSourceMode === 'database') {
+      const matched =
+        sys === 'Active Directory'
+          ? dbSystems.find((s) => s.connectorType === 'ldap-ad')
+          : sys === 'Microsoft Entra ID'
+            ? dbSystems.find((s) => s.connectorType === 'entra-id')
+            : undefined;
+      if (matched) {
+        await handleRunDbSystemImport(matched);
+        return;
       }
     }
     triggerManualImport(sys);
@@ -87,21 +127,44 @@ export function ImportsView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {(
-            ['Workday HRIS (HR)', 'Active Directory', 'Microsoft Entra ID'] as const
-          ).map((sys) => (
-            <button
-              key={sys}
-              type="button"
-              onClick={() => void handleTriggerImport(sys)}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[#0EA5E9] hover:bg-sky-50 hover:text-[#0284C7]"
-            >
-              <Play className="h-3 w-3 fill-current text-[#0EA5E9]" />
-              <span>Run {sys === 'Workday HRIS (HR)' ? 'HR' : sys === 'Microsoft Entra ID' ? 'Entra ID' : 'AD'}</span>
-            </button>
-          ))}
+          {dataSourceMode === 'database' && dbSystems.length > 0
+            ? dbSystems.map((sys) => (
+                <button
+                  key={sys.id}
+                  type="button"
+                  disabled={runningSystemId !== null}
+                  onClick={() => void handleRunDbSystemImport(sys)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[#0EA5E9] hover:bg-sky-50 hover:text-[#0284C7] disabled:opacity-50"
+                >
+                  <Play className="h-3 w-3 fill-current text-[#0EA5E9]" />
+                  <span>
+                    {runningSystemId === sys.id ? `Importing ${sys.name}...` : `Run ${sys.name}`}
+                  </span>
+                </button>
+              ))
+            : (['Workday HRIS (HR)', 'Active Directory', 'Microsoft Entra ID'] as const).map(
+                (sys) => (
+                  <button
+                    key={sys}
+                    type="button"
+                    onClick={() => void handleTriggerImport(sys)}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition-colors hover:border-[#0EA5E9] hover:bg-sky-50 hover:text-[#0284C7]"
+                  >
+                    <Play className="h-3 w-3 fill-current text-[#0EA5E9]" />
+                    <span>
+                      Run {sys === 'Workday HRIS (HR)' ? 'HR' : sys === 'Microsoft Entra ID' ? 'Entra ID' : 'AD'}
+                    </span>
+                  </button>
+                )
+              )}
         </div>
       </div>
+
+      {importFeedback && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-2.5 text-xs font-semibold text-[#0284C7]">
+          {importFeedback}
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">

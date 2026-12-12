@@ -5186,6 +5186,23 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
     const job = get().provisioningJobs.find((j) => j.id === jobId);
     if (!job || job.status !== 'Simulation Mode') return;
 
+    if (job.isDbBacked && get().dataSourceMode === 'database') {
+      set({ toastMessage: `Executing ${job.jobCode} (${job.rawOperation ?? job.operation}) against ${job.application}...` });
+      void identraApi
+        .executeProvisioningJob(jobId)
+        .then(async (res) => {
+          await get().hydrateFromDatabase();
+          set({ toastMessage: res.message });
+        })
+        .catch((err) => {
+          set({
+            toastMessage:
+              err instanceof Error ? `Execution failed: ${err.message}` : 'Execution failed.',
+          });
+        });
+      return;
+    }
+
     set((s) => ({
       provisioningJobs: s.provisioningJobs.map((j) =>
         j.id === jobId
@@ -5289,6 +5306,17 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   discardSimulatedJob: (jobId) => {
     const job = get().provisioningJobs.find((j) => j.id === jobId);
     if (!job) return;
+
+    if (job.isDbBacked && get().dataSourceMode === 'database') {
+      void identraApi
+        .discardProvisioningJob(jobId)
+        .then(async () => {
+          await get().hydrateFromDatabase();
+          set({ toastMessage: `Discarded provisioning job ${job.jobCode} in PostgreSQL.` });
+        })
+        .catch(() => {});
+      return;
+    }
     set((s) => ({
       provisioningJobs: s.provisioningJobs.filter((j) => j.id !== jobId),
       emptyEntitlements: s.emptyEntitlements.map((e) =>
@@ -5338,6 +5366,23 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
   retryFailedJob: (jobId) => {
     const job = get().provisioningJobs.find((j) => j.id === jobId);
     if (!job || job.status !== 'Failed') return;
+
+    if (job.isDbBacked && get().dataSourceMode === 'database') {
+      set({ toastMessage: `Retrying ${job.jobCode} against ${job.application}...` });
+      void identraApi
+        .executeProvisioningJob(jobId)
+        .then(async (res) => {
+          await get().hydrateFromDatabase();
+          set({ toastMessage: res.message });
+        })
+        .catch((err) => {
+          set({
+            toastMessage:
+              err instanceof Error ? `Retry failed: ${err.message}` : 'Retry failed.',
+          });
+        });
+      return;
+    }
 
     set((s) => ({
       provisioningJobs: s.provisioningJobs.map((j) =>
@@ -6770,6 +6815,8 @@ export const useDemoStore = create<DemoStore>((set, get) => ({
             ? syncPoliciesWithViolations(s.policies, mapped.policyViolations)
             : s.policies,
         auditLog: mapped.auditLog.length > 0 ? mapped.auditLog : s.auditLog,
+        provisioningJobs:
+          mapped.provisioningJobs.length > 0 ? mapped.provisioningJobs : s.provisioningJobs,
       }));
     } catch {
       set({ dataSourceMode: 'local-fallback', isHydrating: false });

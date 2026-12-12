@@ -58,17 +58,19 @@ pnpm db:seed        # Seed demo-sandbox + production-corp tenants and AD sample 
 ├── docker-compose.yml                # Optional local on-prem PostgreSQL 16 container
 ├── .env.example                      # DATABASE_URL, IDENTRA_MASTER_KEY, ADMIN bootstrap env vars
 ├── docs/
-│   └── DATABASE_SCHEMA.md            # Documented 16-table PostgreSQL schema & security/perf notes
+│   └── DATABASE_SCHEMA.md            # Documented 17-table RLS-enabled PostgreSQL schema & security/perf notes
 ├── api/
 │   └── [...route].ts                 # Single Vercel serverless catch-all entrypoint
 ├── server/
 │   ├── http.ts                       # Node/Vercel request/response & security header helpers
+│   ├── loadEnv.ts                    # Shared .env.local/.env loader for local API, seed & Drizzle CLI
 │   ├── localApiServer.ts             # Local dev HTTP server on :3001
-│   ├── db/                           # Drizzle schema (16 tables), pg.Pool client, seed, migrations/
+│   ├── db/                           # Drizzle schema (17 RLS tables), pg.Pool client, seed, migrations/
 │   ├── security/                     # AES-256-GCM vault, HMAC signing, scrypt auth, RBAC, rate limiter
 │   ├── ad/                           # RFC 4515 escape, LDIF/JSON parser, categorizer, mapper, LDAPS, import pipeline, PS1 generator
-│   ├── routes/                       # Router, auth/systems/AD onboarding routes, governance/reviews routes
-│   └── __tests__/                    # Vitest tests for vault & AD engine
+│   ├── connectors/                   # SSRF-safe HTTP client, OAuth2/Bearer/API-Key/Basic auth, paginator, JSONPath, Entra/SCIM/REST presets, import & provisioning engines
+│   ├── routes/                       # Router, auth/systems/AD routes, API connector & provisioning routes, governance/reviews routes
+│   └── __tests__/                    # Vitest tests for vault, AD engine & REST/SCIM/Entra connectors
 └── src/
     ├── main.tsx                      # React root mount (StrictMode)
     ├── App.tsx                       # Top-level landing vs #demo switcher + Lenis scroll
