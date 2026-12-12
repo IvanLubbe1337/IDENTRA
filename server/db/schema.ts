@@ -127,7 +127,7 @@ export const tenants = pgTable('tenants', {
   name: text('name').notNull(),
   isDemo: boolean('is_demo').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+}).enableRLS();
 
 export const appUsers = pgTable(
   'app_users',
@@ -145,7 +145,7 @@ export const appUsers = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('app_users_tenant_email_uq').on(t.tenantId, t.email)]
-);
+).enableRLS();
 
 export const sessions = pgTable(
   'sessions',
@@ -162,7 +162,7 @@ export const sessions = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('sessions_expires_idx').on(t.expiresAt)]
-);
+).enableRLS();
 
 /* ========================================================================== */
 /* 2. Systems, Encrypted Vault Secrets, AD Categorization & Mappings          */
@@ -213,7 +213,7 @@ export const systems = pgTable(
     uniqueIndex('systems_tenant_code_uq').on(t.tenantId, t.code),
     index('systems_tenant_type_idx').on(t.tenantId, t.connectorType),
   ]
-);
+).enableRLS();
 
 /**
  * Isolated AES-256-GCM encrypted secrets vault.
@@ -239,7 +239,7 @@ export const systemSecrets = pgTable(
     rotatedAt: timestamp('rotated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [uniqueIndex('system_secrets_sys_key_uq').on(t.systemId, t.secretKey)]
-);
+).enableRLS();
 
 export interface CategoryPredicate {
   attribute: string;
@@ -288,7 +288,7 @@ export const systemObjectCategories = pgTable(
     enabled: boolean('enabled').notNull().default(true),
   },
   (t) => [index('sys_obj_cat_sys_prio_idx').on(t.systemId, t.priority)]
-);
+).enableRLS();
 
 /**
  * Unified mapping rules for Accounts, Resources, Resource Assignments (member/memberOf),
@@ -315,7 +315,7 @@ export const systemMappings = pgTable(
     required: boolean('required').notNull().default(false),
   },
   (t) => [index('sys_mappings_sys_scope_idx').on(t.systemId, t.mappingScope, t.priority)]
-);
+).enableRLS();
 
 /* ========================================================================== */
 /* 3. Core Identity & Access Spine                                            */
@@ -357,7 +357,7 @@ export const identities = pgTable(
     index('identities_tenant_email_idx').on(t.tenantId, t.email),
     index('identities_tenant_empnum_idx').on(t.tenantId, t.employeeNumber),
   ]
-);
+).enableRLS();
 
 export const orgUnits = pgTable(
   'org_units',
@@ -386,7 +386,7 @@ export const orgUnits = pgTable(
     uniqueIndex('org_units_tenant_sys_ext_uq').on(t.tenantId, t.systemId, t.externalId),
     index('org_units_tenant_dn_idx').on(t.tenantId, t.distinguishedName),
   ]
-);
+).enableRLS();
 
 export const accounts = pgTable(
   'accounts',
@@ -429,7 +429,7 @@ export const accounts = pgTable(
     index('accounts_tenant_cat_idx').on(t.tenantId, t.accountCategory),
     index('accounts_identity_idx').on(t.identityId),
   ]
-);
+).enableRLS();
 
 export const resources = pgTable(
   'resources',
@@ -465,7 +465,7 @@ export const resources = pgTable(
     index('resources_tenant_type_idx').on(t.tenantId, t.resourceType),
     index('resources_tenant_members_idx').on(t.tenantId, t.memberCount),
   ]
-);
+).enableRLS();
 
 export const importRuns = pgTable(
   'import_runs',
@@ -496,7 +496,7 @@ export const importRuns = pgTable(
     completedAt: timestamp('completed_at', { withTimezone: true }),
   },
   (t) => [index('import_runs_tenant_started_idx').on(t.tenantId, t.startedAt)]
-);
+).enableRLS();
 
 export const resourceAssignments = pgTable(
   'resource_assignments',
@@ -538,7 +538,7 @@ export const resourceAssignments = pgTable(
     index('res_assign_tenant_state_idx').on(t.tenantId, t.reconciledState),
     index('res_assign_identity_idx').on(t.identityId),
   ]
-);
+).enableRLS();
 
 /* ========================================================================== */
 /* 4. Governance: Access Reviews, Unified Findings (GA + SoD) & Audit Logs    */
@@ -582,7 +582,7 @@ export const accessReviews = pgTable(
     index('reviews_tenant_decision_risk_idx').on(t.tenantId, t.decision, t.risk),
     index('reviews_tenant_app_reviewer_idx').on(t.tenantId, t.application, t.reviewer),
   ]
-);
+).enableRLS();
 
 export const governanceFindings = pgTable(
   'governance_findings',
@@ -625,7 +625,7 @@ export const governanceFindings = pgTable(
     ),
     index('findings_tenant_ctrl_idx').on(t.tenantId, t.controlOrPolicyId),
   ]
-);
+).enableRLS();
 
 export const auditLogs = pgTable(
   'audit_logs',
@@ -647,4 +647,4 @@ export const auditLogs = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [index('audit_logs_tenant_created_idx').on(t.tenantId, t.createdAt)]
-);
+).enableRLS();

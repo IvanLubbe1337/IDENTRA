@@ -14,7 +14,7 @@ export interface EncryptedSecretEnvelope {
 }
 
 function getMasterKey(): Buffer {
-  const rawHex = process.env.IDENTRA_VAULT_MASTER_KEY?.trim();
+  const rawHex = (process.env.IDENTRA_VAULT_MASTER_KEY ?? process.env.IDENTRA_MASTER_KEY)?.trim();
   if (!rawHex) {
     if (process.env.NODE_ENV === 'production' && process.env.VERCEL_ENV === 'production') {
       throw new Error(

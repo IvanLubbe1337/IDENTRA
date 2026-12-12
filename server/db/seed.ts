@@ -1,5 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import { loadLocalEnv } from '../loadEnv';
 import { getDb, getPgPool } from './client';
+
+loadLocalEnv();
 import {
   accessReviews,
   appUsers,
@@ -28,6 +31,33 @@ import { INITIAL_POLICY_VIOLATIONS } from '../../src/data/bulkScaleData';
 
 async function seedTenant() {
   const db = getDb();
+
+  // 0. Harden Supabase PostgREST exposure: keep RLS enabled and revoke public anon/authenticated roles.
+  //    Safe no-op for standard on-prem PostgreSQL where `anon`/`authenticated` roles do not exist.
+  await db.execute(sql`
+    DO $$
+    DECLARE tbl text;
+    BEGIN
+      FOR tbl IN
+        SELECT tablename FROM pg_tables
+        WHERE schemaname = 'public'
+          AND tablename IN (
+            'tenants','app_users','sessions','systems','system_secrets',
+            'system_object_categories','system_mappings','identities','org_units',
+            'accounts','resources','resource_assignments','import_runs',
+            'access_reviews','governance_findings','audit_logs'
+          )
+      LOOP
+        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', tbl);
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+          EXECUTE format('REVOKE ALL ON public.%I FROM anon', tbl);
+        END IF;
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+          EXECUTE format('REVOKE ALL ON public.%I FROM authenticated', tbl);
+        END IF;
+      END LOOP;
+    END $$;
+  `);
 
   // 1. Ensure Demo Sandbox & Production tenants exist
   const [demoTenant] = await db
